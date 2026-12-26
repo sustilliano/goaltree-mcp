@@ -1,0 +1,176 @@
+"""Operator-owned TOML manifest: role-scoped files, JSON Schemas and roadmap goals.
+No shell dispatch, remote schema fetching or code execution from project metadata.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tomllib
+from jsonschema import Draft202012Validator
+from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
+from .graph import dependency_order
+
+
+def checked_ids(values, label):
+    if not isinstance(values, list) or any(not isinstance(v, str) or not IDENT.fullmatch(v) for v in values) or len(values) != len(set(values)):
+        raise ValueError(f'Invalid or duplicate {label}')
+    return values
+
+
+class ProjectContext(BaseContext):
+    """A usable standalone consumer for explicit local project data."""
+    def __init__(self, manifest, role, contract=None):
+        manifest = Path(manifest).resolve(strict=True)
+        self.root = manifest.parent
+        self.manifest = manifest
+        config = tomllib.loads(manifest.read_text(encoding='utf-8'))
+        self.project = config['project']['name']
+        self.config_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        role_config = config['roles'][role]
+        self.version_file = config['project'].get('version_file')
+        self.changelog_file = config['project'].get('changelog_file')
+        version = self.file_bytes(self.version_file).decode().strip() if self.version_file else config['project']['version']
+        super().__init__(role,version,role_config.get('release_versions',False))
+        self.schemas = config.get('schemas',{})
+        self.artifacts = config.get('artifacts',{})
+        self.goals = config.get('goals',{})
+        for data,label in [(self.schemas,'schema IDs'),(self.artifacts,'artifact IDs'),(self.goals,'goal IDs')]: checked_ids(list(data),label)
+        self.visible_schemas=set(checked_ids(role_config.get('schemas',[]),'role schemas'))
+        self.visible_artifacts=set(checked_ids(role_config.get('artifacts',[]),'role artifacts'))
+        self.visible_goals=set(checked_ids(role_config.get('goals',[]),'role goals'))
+        for allowed,available in [(self.visible_schemas,self.schemas),(self.visible_artifacts,self.artifacts),(self.visible_goals,self.goals)]:
+            if not allowed<=available.keys(): raise ValueError('Role references unknown project item')
+        self.schema_graph={k:checked_ids(v.get('requires',[]),'schema prerequisites') for k,v in self.schemas.items()}
+        self.goal_graph={k:checked_ids(v.get('requires',[]),'goal prerequisites') for k,v in self.goals.items()}
+        dependency_order(self.schema_graph); dependency_order(self.goal_graph)
+        for visible, graph in [(self.visible_schemas,self.schema_graph),(self.visible_goals,self.goal_graph)]:
+            if any(not set(graph[k])<=visible for k in visible): raise ValueError('Role lacks declared prerequisite context')
+        self.schema_defs={}
+        for k in sorted(self.visible_schemas):
+            raw=self.file_bytes(self.schemas[k]['file'], MAX_SCHEMA)
+            definition=json.loads(raw); encode(definition)
+            self.guard_schema(definition); Draft202012Validator.check_schema(definition)
+            self.schema_defs[k]={'schema':definition,'source':self.schemas[k]['file'],'sha256':hashlib.sha256(raw).hexdigest()}
+        self.schema_digests={}
+        for k in dependency_order(self.schema_graph):
+            if k in self.visible_schemas:
+                self.schema_digests[k]=digest([self.schema_defs[k],[[d,self.schema_digests[d]] for d in sorted(self.schema_graph[k])]])
+        self.roadmap_revision=digest({k:self.goals[k] for k in sorted(self.visible_goals)})
+        self.add('project_state','Read actual project baseline and changelog identity.',obj(),self.project_state)
+        self.add('roadmap_start','Read project state, the role-scoped goal tree, and current journey disposition. Does not dispatch or approve work.',obj(),self.roadmap_start)
+        self.add('schema_context','Read a project-owned schema and its declared prerequisites.',obj({'profile':STR},('profile',)),self.profile)
+        self.add('commitment_context','Read project roadmap goal and prerequisites. Acceptance checks require recorded CLOSED status, not independent product qualification.',obj({'commitment_id':STR,'mode':{'enum':['context','acceptance'],'default':'context'}},('commitment_id',)),self.commitment)
+        self.add('artifact_read','Read an operator-allowlisted text artifact, including its current SHA-256.',obj({'artifact':STR,'start':{'type':'integer','minimum':1},'count':{'type':'integer','minimum':1,'maximum':150}},('artifact',)),self.artifact_read)
+        self.add('schema_ingest','Ingest a self-contained external JSON Schema in this session.',obj({'name':STR,'source':{'type':'string','minLength':1,'maxLength':512},'schema':{'type':'object'}},('name','source','schema')),self.ingest)
+        self.add('schema_validate','Validate an instance against an ingested schema; does not validate application behavior.',obj({'name':STR,'instance':{}},('name','instance')),self.validate)
+        self.add('project_schema_validate','Validate an instance against a role-visible project schema.',obj({'profile':STR,'instance':{}},('profile','instance')),self.project_schema_validate)
+        self.read_only_tools=set(self.tools)-{'schema_ingest'}
+        self.managed_tools=set(self.tools)
+        self.dependency_tools={'schema_context','commitment_context'}
+        self.bind_goal(contract)
+
+    def file_bytes(self, relative, max_size=512*1024):
+        p=Path(relative)
+        if p.is_absolute() or '..' in p.parts or not p.parts or any(x in ('.git','.env') for x in p.parts): raise ValueError('File outside project allowlist')
+        q=self.root/p
+        if any((self.root/Path(*p.parts[:i])).is_symlink() for i in range(1,len(p.parts)+1)) or not q.resolve().is_relative_to(self.root) or not q.is_file(): raise ValueError('Unsafe or missing project file')
+        with q.open('rb') as f: raw=f.read(max_size+1)
+        if len(raw)>max_size: raise ValueError('File exceeds read budget')
+        return raw
+
+    def project_state(self):
+        current=self.file_bytes(self.version_file).decode().strip() if self.version_file else self.base_version
+        if current!=self.base_version or hashlib.sha256(self.manifest.read_bytes()).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
+        out={'project':self.project,'version':current,'role':self.role,'manifest_sha256':self.config_sha256}
+        if self.changelog_file:
+            out['changelog_sha256']=hashlib.sha256(self.file_bytes(self.changelog_file)).hexdigest()
+        return out
+
+    def roadmap_start(self):
+        return {'project':self.project_state(),'goals':[self.commitment(k) for k in sorted(self.visible_goals)],'dependency_order':[k for k in dependency_order(self.goal_graph) if k in self.visible_goals],'active_goal':self.goal.status() if self.goal else None,'basis':'Current project files and operator-defined roadmap; statuses are recorded, not automatically certified.'}
+
+    def profile(self,profile):
+        if profile not in self.visible_schemas: raise ValueError('Schema outside role or unknown')
+        data=self.schema_defs[profile]
+        if hashlib.sha256(self.file_bytes(data['source'],MAX_SCHEMA)).hexdigest()!=data['sha256']: raise ValueError('Schema changed; reopen session')
+        return {'profile':profile,**data,'requires':self.schema_graph[profile],'definition_sha256':self.schema_digests[profile],'basis':'Project-owned schema; not runtime qualification'}
+
+    def commitment(self,commitment_id,mode='context'):
+        self.project_state()
+        if commitment_id not in self.visible_goals: raise ValueError('Goal outside role or unknown')
+        g=self.goals[commitment_id]
+        return {'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+
+    def artifact_read(self,artifact,start=1,count=100):
+        if artifact not in self.visible_artifacts: raise ValueError('Artifact outside role or unknown')
+        path=self.artifacts[artifact]['file']; raw=self.file_bytes(path); lines=raw.decode('utf-8').splitlines()
+        return {'artifact':artifact,'path':path,'sha256':hashlib.sha256(raw).hexdigest(),'total_lines':len(lines),'lines':[{'line':i,'text':s[:2000]} for i,s in enumerate(lines[start-1:start-1+count],start)]}
+
+    def project_schema_validate(self,profile,instance):
+        schema=self.profile(profile)
+        if len(encode(instance).encode())>MAX_SCHEMA: raise ValueError('Instance size limit')
+        errors=[]
+        for err in Draft202012Validator(schema['schema']).iter_errors(instance):
+            errors.append({'path':list(err.absolute_path),'rule':err.validator,'message':err.message[:500]})
+            if len(errors)>=20: break
+        return {'valid':not errors,'errors':errors,'definition_sha256':schema['definition_sha256'],'basis':'Schema conformance only'}
+
+    def dependencies_for(self,step,result,goal):
+        tool=step['tool']
+        if tool=='schema_context':
+            p=step['arguments']['profile']; expected=self.profile(p)
+            if result!=expected: raise ValueError('Schema identity changed')
+            return [(d,{'profile':d}) for d in expected['requires']]
+        if tool=='commitment_context':
+            p=step['arguments']['commitment_id']; mode=step['arguments'].get('mode','context'); expected=self.commitment(p,mode)
+            if result!=expected: raise ValueError('Roadmap identity changed')
+            return [(d,{'commitment_id':d,'mode':mode}) for d in expected['requires']]
+        return None
+
+    def dependency_check(self,step,result):
+        if step['tool']=='schema_context': return {'state':'PASS' if result==self.profile(step['arguments']['profile']) else 'FAIL','basis':'Schema context retrieved'}
+        mode=step['arguments'].get('mode','context'); status=result['status']
+        return {'state':'PASS' if mode=='context' or status=='CLOSED' else 'UNKNOWN','recorded_status':status,'basis':'Recorded roadmap only'}
+
+    def qualify_checks(self,step,result,checks):
+        if step['tool']=='commitment_context' and step['arguments'].get('mode')=='acceptance' and result['status']!='CLOSED':
+            return {k:{'state':'UNKNOWN','recorded_status':result['status'],'reason':'Recorded goal not CLOSED'} for k in checks}
+        return checks
+
+    def role_context(self):
+        return {**super().role_context(),'project':self.project,'version':self.base_version,'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
+
+    def project_resources(self):
+        rows=[{'uri':'goaltree://project/'+n,'name':n,'mimeType':'application/json'} for n in ('state','roadmap')]
+        rows += [{'uri':'goaltree://schema/'+k,'name':k,'mimeType':'application/json'} for k in sorted(self.visible_schemas)]
+        rows += [{'uri':'goaltree://artifact/'+k,'name':k,'mimeType':'application/json'} for k in sorted(self.visible_artifacts)]
+        return rows
+
+    def project_read(self,uri):
+        if uri=='goaltree://project/state': return self.project_state()
+        if uri=='goaltree://project/roadmap': return self.roadmap_start()
+        if uri.startswith('goaltree://schema/'): return self.profile(uri.removeprefix('goaltree://schema/'))
+        if uri.startswith('goaltree://artifact/'): return self.artifact_read(uri.removeprefix('goaltree://artifact/'))
+        raise RPCError(-32002,'Unknown resource')
+
+
+def read_contract(path):
+    if path is None: return None
+    with Path(path).open('rb') as f: raw=f.read(MAX_GOAL+1)
+    if len(raw)>MAX_GOAL: raise ValueError('Goal contract size limit')
+    value=json.loads(raw); encode(value)
+    if not isinstance(value,dict): raise ValueError('Goal contract must be an object')
+    return value
+
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--project',type=Path,required=True,help='Trusted local TOML project manifest')
+    p.add_argument('--role',required=True)
+    p.add_argument('--goal-file',type=Path,help='Operator-approved immutable goal contract')
+    args=p.parse_args(argv)
+    try: serve(ProjectContext(args.project,args.role,read_contract(args.goal_file)))
+    except (ValueError,KeyError,OSError) as e:
+        print(str(e)[:500],file=sys.stderr);return 1
+    return 0

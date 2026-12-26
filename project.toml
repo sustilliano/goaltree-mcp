@@ -1,0 +1,38 @@
+[project]
+name = "GoalTree MCP"
+version_file = "VERSION"
+changelog_file = "CHANGELOG.md"
+
+[roles.maintainer]
+schemas = ["context", "goal"]
+artifacts = ["changelog", "core"]
+goals = ["separation", "standalone"]
+
+[roles.reader]
+schemas = ["context"]
+artifacts = ["changelog"]
+goals = ["separation"]
+
+[schemas.context]
+file = "schemas/context.json"
+requires = []
+
+[schemas.goal]
+file = "schemas/goal.json"
+requires = ["context"]
+
+[artifacts.changelog]
+file = "CHANGELOG.md"
+
+[artifacts.core]
+file = "goaltree_mcp/core.py"
+
+[goals.separation]
+description = "Separate the goal engine from consumer-specific code."
+status = "PARTIAL"
+requires = []
+
+[goals.standalone]
+description = "Use project-owned roles, schemas and goals without importing Almanac."
+status = "PARTIAL"
+requires = ["separation"]

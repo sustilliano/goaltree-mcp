@@ -1,0 +1,1 @@
+{"type":"object","properties":{"project":{"type":"string"},"version":{"type":"string"},"role":{"type":"string"}},"required":["project","version","role"]}
