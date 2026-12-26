@@ -5,8 +5,8 @@ changelog_file = "CHANGELOG.md"
 
 [roles.maintainer]
 schemas = ["context", "goal"]
-artifacts = ["changelog", "core"]
-goals = ["separation", "standalone"]
+artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano"]
+goals = ["separation", "standalone", "terrain"]
 
 [roles.reader]
 schemas = ["context"]
@@ -36,3 +36,17 @@ requires = []
 description = "Use project-owned roles, schemas and goals without importing Almanac."
 status = "PARTIAL"
 requires = ["separation"]
+
+[artifacts.project]
+file = "goaltree_mcp/project.py"
+[artifacts.graph]
+file = "goaltree_mcp/graph.py"
+[artifacts.versioning]
+file = "goaltree_mcp/versioning.py"
+[artifacts.rgano]
+file = "goaltree_mcp/rgano.py"
+[goals.terrain]
+description = "Recover RGANO structural analysis as route-planning context."
+status = "PARTIAL"
+requires = ["standalone"]
+artifacts = ["core", "project", "rgano", "graph"]

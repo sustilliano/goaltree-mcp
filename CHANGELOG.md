@@ -1,3 +1,18 @@
+# [0.2.0] — RGANO-informed goal navigation
+
+Major goal: recover existing RGANO code-analysis operations as a planning input, not a separate reporting system. Consumer manifests remain project-owned. Almanac is not modified by this release.
+
+- Added `goaltree_mcp/rgano.py`: recovered original SimHash, normalization, RGIR feature vectors, KSNE-style neighbor selection and label relaxation; also recovered fenced-conversation extraction. The bridge replaces unrestricted paths/subprocesses/output directories with explicit role-allowed artifacts and in-memory results. Python import dependencies are resolved by AST against the allowed module paths; unresolved imports and cycles remain visible. Original similarity/consensus heuristics are not functional acceptance.
+- Modified `goaltree_mcp/project.py`: registers source analysis tools and terrain resource when the role has source artifacts; reads source through existing bounded path checks; maps project goal artifact IDs to terrain; optional historical conversation analysis; turns resolved import closure into shared context subgoals with `allow_subgoals`, preserving the parent checkpoint until completion. Child observations from a different terrain hash cannot satisfy a dependency. The flat closure avoids cyclic context execution; it does not impose a false build ordering. Role without source scope has no source analysis tools.
+- Modified `goaltree_mcp/core.py`: generic adapter `planning_context` hook enriches goal previews and comparisons with terrain, mapped artifacts, dependency context, similarity candidates and RGANO neighbor clusters. Existing custom adapters continue to work without implementing the hook. No auto-selection or approval; source retrieval is not implementation validation. Updated MCP server version.
+- Modified `project.toml`: describes this release goal and exposes five existing source artifacts to maintainer only. No roadmap status changed to CLOSED.
+- Modified `pyproject.toml`: version and NumPy dependency for original numerical methods.
+- Modified `VERSION`, `goaltree_mcp/__init__.py`: synchronize package version.
+- Modified `README.md`: document configuration, operations, planning and limits.
+- Modified `CHANGELOG.md`: append this change record while retaining the previous release.
+
+The original RGANO structural analysis was recovered from the project’s earlier implementations. Detailed source receipts and integration reports are maintained separately.
+
 # [0.1.0] — Standalone development context candidate
 
 Origin: Planetary Almanac 0.7.11.5, `development_mcp.py`, the dependency functions from `almanac/transitions/composition.py`, and the goal version mapping from `release_version.py`.

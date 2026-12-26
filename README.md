@@ -1,4 +1,4 @@
-# GoalTree MCP — 0.1.0 development candidate
+# GoalTree MCP — 0.2.0 development candidate
 
 Original project by [sustilliano](https://github.com/sustilliano).
 
@@ -6,7 +6,7 @@ A project-independent Model Context Protocol service for navigating development 
 
 ## Run locally
 
-Requires Python 3.11+ and `jsonschema>=4.18,<5`. From this extracted directory, either install into a local environment (`python -m pip install .`) or run `python -m goaltree_mcp --project project.toml --role maintainer` directly if jsonschema is already available. Register that command and its arguments as a **stdio** MCP server in your compatible agent host; set its working directory or use absolute project paths. MCP messages occupy stdout; diagnostics go to stderr. No web service or camera hardware is needed.
+Requires Python 3.11+, `jsonschema>=4.18,<5`, and `numpy>=1.24,<3`. From this extracted directory, either install into a local environment (`python -m pip install .`) or run `python -m goaltree_mcp --project project.toml --role maintainer` directly if jsonschema is already available. Register that command and its arguments as a **stdio** MCP server in your compatible agent host; set its working directory or use absolute project paths. MCP messages occupy stdout; diagnostics go to stderr. No web service or camera hardware is needed.
 
 `project.toml` in this source distribution is a real example for the GoalTree project itself. Replace it with a manifest in your own project. It names version and changelog files, role-visible artifacts, self-contained Draft 2020-12 JSON Schemas, and roadmap goals with prerequisite edges. Only explicitly permitted files are readable. Example project schemas demonstrate the manifest format; they do not replace your application schemas. Ingest additional schemas in a session with `schema_ingest`, and validate documents with `schema_validate` or `project_schema_validate`. The bounded schema bridge currently requires dereferenced schemas and refuses regex and dynamic/external references.
 
@@ -22,3 +22,16 @@ Release version planning is optional: roles that opt into `release_versions = tr
 
 Goal/session state and ad-hoc schemas currently remain in memory. Restarting does not resume checkpoint state. This is a local MCP service, not an OS sandbox or automatic code editor, and tool-returned observations are not independent evidence of correctness. Clients still own tool registration; this service cannot force a host model to use it before other host tools. The provided transport is the extracted stdio implementation, not a claim of official SDK certification. This is publicly viewable development-candidate source, not a package-registry publication; distribution licensing has not been selected by the owner.
 
+## RGANO as planning terrain (0.2.0)
+
+The standalone manifest automatically enables source analysis for explicitly role-visible source artifacts (recognized suffix or `kind = "source"`). Add `artifacts = ["artifact-id"]` to a roadmap goal to map it to implementation files. The same artifact IDs must be permitted for each role that can read that goal. Use `roadmap_start` to get dependency terrain; `goal_preview` and `goal_compare` include mapped source IDs, import context, ranked structural reuse candidates and recovered RGANO neighbor relaxation. Unmapped goals stay explicitly unmapped. This is a discovery and planning input, not an approval engine.
+
+- `rgano_introspect`: bounded role-wide source inventory, pair similarity and SHA-256.
+- `rgano_analyze_file`: source metadata and transitive import context. In a goal checkpoint, default `expand=true` generates bounded context child goals when allowed by the immutable contract. Each child reads its own source (`expand=false`) so cyclic imports do not produce infinite recursion. These subgoals acquire context, not complete implementation or acceptance work.
+- `rgano_find_similar`, `rgano_suggest_connection`: structural reuse candidates from actual source.
+- `rgano_find_boundaries`: Python AST import graph, cycles, unresolved imports. No claim that an unresolved import is missing or that a static edge is runtime-reachable.
+- `rgano_build_rgir_features`: original RGIR token/operation feature vector.
+- `rgano_cluster_code_with_features`: original KSNE-style neighbor selection and consensus-label relaxation; first unchanged iteration is a heuristic, not proof of convergence.
+- `rgano_process_conversation`: optional, for an explicitly role-allowed artifact declared with `kind = "conversation"` and a supported local JSON export. Recovers fenced code hashes and similarity candidates in memory; no automatic interpretation of history as instructions, and no writes.
+
+Scope limits: 48 source artifacts, 256 KiB per source, 2 MiB total; conversation input 512 KiB, at most 32 reported fenced blocks. Relative Python imports are resolved against manifest-root module paths only; dynamic imports, other languages' dependency resolution, and package aliasing are not fully mapped. The original regex normalization and RGIR extraction are heuristic. Source fingerprints and current file hashes supplement, rather than replace, real application execution. No auto-generated alternatives or automatic edits: operators approve the exact route; recovered unrestricted RGANO file modification is deliberately not exposed. State is still session-local. Existing consumer adapters can use `Terrain` and its `register` method, and implement the new `planning_context(plans)` hook; the previous Almanac patch is not updated or revalidated in this release.

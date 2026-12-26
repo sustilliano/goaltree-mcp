@@ -10,6 +10,7 @@ import tomllib
 from jsonschema import Draft202012Validator
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
 from .graph import dependency_order
+from .rgano import Terrain, SOURCE_SUFFIXES, conversation_context
 
 
 def checked_ids(values, label):
@@ -65,9 +66,16 @@ class ProjectContext(BaseContext):
         self.add('schema_ingest','Ingest a self-contained external JSON Schema in this session.',obj({'name':STR,'source':{'type':'string','minLength':1,'maxLength':512},'schema':{'type':'object'}},('name','source','schema')),self.ingest)
         self.add('schema_validate','Validate an instance against an ingested schema; does not validate application behavior.',obj({'name':STR,'instance':{}},('name','instance')),self.validate)
         self.add('project_schema_validate','Validate an instance against a role-visible project schema.',obj({'profile':STR,'instance':{}},('profile','instance')),self.project_schema_validate)
+        self.terrain=Terrain({k:self.artifacts[k]['file'] for k in sorted(self.visible_artifacts) if self.artifacts[k].get('kind')=='source' or Path(self.artifacts[k]['file']).suffix in SOURCE_SUFFIXES},self.file_bytes)
+        self.goal_sources={k:checked_ids(self.goals[k].get('artifacts',[]),'goal source artifacts') for k in self.visible_goals}
+        if any(not set(v)<=self.terrain.paths.keys() for v in self.goal_sources.values()): raise ValueError('Goal source outside role or not source')
+        if self.terrain.paths: self.terrain.register(self)
+        self.conversations={k:self.artifacts[k]['file'] for k in self.visible_artifacts if self.artifacts[k].get('kind')=='conversation'}
+        if self.conversations:
+            self.add('rgano_process_conversation','Compare code blocks from an explicitly allowed historical JSON conversation against current role-scoped source.',obj({'artifact':STR},('artifact',)),self.process_conversation)
         self.read_only_tools=set(self.tools)-{'schema_ingest'}
         self.managed_tools=set(self.tools)
-        self.dependency_tools={'schema_context','commitment_context'}
+        self.dependency_tools={'schema_context','commitment_context'} | ({'rgano_analyze_file'} if self.terrain.paths else set())
         self.bind_goal(contract)
 
     def file_bytes(self, relative, max_size=512*1024):
@@ -88,7 +96,14 @@ class ProjectContext(BaseContext):
         return out
 
     def roadmap_start(self):
-        return {'project':self.project_state(),'goals':[self.commitment(k) for k in sorted(self.visible_goals)],'dependency_order':[k for k in dependency_order(self.goal_graph) if k in self.visible_goals],'active_goal':self.goal.status() if self.goal else None,'basis':'Current project files and operator-defined roadmap; statuses are recorded, not automatically certified.'}
+        return {'project':self.project_state(),'goals':[self.commitment(k) for k in sorted(self.visible_goals)],'dependency_order':[k for k in dependency_order(self.goal_graph) if k in self.visible_goals],'active_goal':self.goal.status() if self.goal else None,'terrain':self.terrain.boundaries() if self.terrain.paths else None,'basis':'Current project files and operator-defined roadmap; statuses are recorded, not automatically certified.'}
+
+    def process_conversation(self,artifact):
+        if artifact not in self.conversations: raise ValueError('Conversation outside role or unknown')
+        return conversation_context(self.file_bytes(self.conversations[artifact],512*1024),self.terrain)
+
+    def planning_context(self,plans):
+        return self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
 
     def profile(self,profile):
         if profile not in self.visible_schemas: raise ValueError('Schema outside role or unknown')
@@ -118,6 +133,10 @@ class ProjectContext(BaseContext):
 
     def dependencies_for(self,step,result,goal):
         tool=step['tool']
+        if tool=='rgano_analyze_file':
+            expected=self.terrain.analyze(**step['arguments'])
+            if result!=expected: raise ValueError('Source terrain changed during checkpoint')
+            return [(d,{'artifact':d,'expand':False}) for d in expected['dependency_context']] if expected['expand'] else []
         if tool=='schema_context':
             p=step['arguments']['profile']; expected=self.profile(p)
             if result!=expected: raise ValueError('Schema identity changed')
@@ -129,11 +148,18 @@ class ProjectContext(BaseContext):
         return None
 
     def dependency_check(self,step,result):
+        if step['tool']=='rgano_analyze_file':
+            expected=self.terrain.analyze(**step['arguments'])
+            parent_hashes={v['terrain_sha256'] for k,v in self.goal.observations.items() if 'terrain_sha256' in v and k in self.goal.nodes and self.goal.nodes[k]['tool']=='rgano_analyze_file'} if self.goal else set()
+            ok=result==expected and (not parent_hashes or parent_hashes=={result['terrain_sha256']}) and result['source']['parse']!='python_syntax_error'
+            return {'state':'PASS' if ok else 'UNKNOWN','basis':'Source dependency context retrieved; no functionality claimed'}
         if step['tool']=='schema_context': return {'state':'PASS' if result==self.profile(step['arguments']['profile']) else 'FAIL','basis':'Schema context retrieved'}
         mode=step['arguments'].get('mode','context'); status=result['status']
         return {'state':'PASS' if mode=='context' or status=='CLOSED' else 'UNKNOWN','recorded_status':status,'basis':'Recorded roadmap only'}
 
     def qualify_checks(self,step,result,checks):
+        if step['tool']=='rgano_analyze_file' and result['source']['parse']=='python_syntax_error':
+            return {k:{'state':'UNKNOWN','reason':'Python source could not be parsed'} for k in checks}
         if step['tool']=='commitment_context' and step['arguments'].get('mode')=='acceptance' and result['status']!='CLOSED':
             return {k:{'state':'UNKNOWN','recorded_status':result['status'],'reason':'Recorded goal not CLOSED'} for k in checks}
         return checks
@@ -142,7 +168,7 @@ class ProjectContext(BaseContext):
         return {**super().role_context(),'project':self.project,'version':self.base_version,'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
 
     def project_resources(self):
-        rows=[{'uri':'goaltree://project/'+n,'name':n,'mimeType':'application/json'} for n in ('state','roadmap')]
+        rows=[{'uri':'goaltree://project/'+n,'name':n,'mimeType':'application/json'} for n in (('state','roadmap','terrain') if self.terrain.paths else ('state','roadmap'))]
         rows += [{'uri':'goaltree://schema/'+k,'name':k,'mimeType':'application/json'} for k in sorted(self.visible_schemas)]
         rows += [{'uri':'goaltree://artifact/'+k,'name':k,'mimeType':'application/json'} for k in sorted(self.visible_artifacts)]
         return rows
@@ -150,6 +176,7 @@ class ProjectContext(BaseContext):
     def project_read(self,uri):
         if uri=='goaltree://project/state': return self.project_state()
         if uri=='goaltree://project/roadmap': return self.roadmap_start()
+        if uri=='goaltree://project/terrain' and self.terrain.paths: return self.terrain.inspect()
         if uri.startswith('goaltree://schema/'): return self.profile(uri.removeprefix('goaltree://schema/'))
         if uri.startswith('goaltree://artifact/'): return self.artifact_read(uri.removeprefix('goaltree://artifact/'))
         raise RPCError(-32002,'Unknown resource')

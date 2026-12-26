@@ -175,7 +175,7 @@ class Goal:
         return goal_release_snapshot(self.context.base_version,self.contract,status)
 
     def compare(self):
-        return {'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
+        return {'terrain':self.context.planning_context(list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
 
     def customize(self,mode,route_id,description,tradeoffs,picks=None,steps=None,register=False):
         self.expire()
@@ -451,6 +451,7 @@ class BaseContext:
         self.external={}; self.tools={}; self.read_only_tools=set(); self.managed_tools=set(); self.async_tools=set(); self.dependency_tools=set()
         self.goal=None
 
+    def planning_context(self, plans): return None
     def dependencies_for(self, step, result, goal): return None
     def dependency_check(self, step, result): return {'state':'UNKNOWN','reason':'No project dependency evaluator'}
     def qualify_checks(self, step, result, checks): return checks
@@ -562,7 +563,7 @@ class BaseContext:
             if self.initialized: raise RPCError(-32600,'Already initialized')
             requested=p.get('protocolVersion'); self.protocol=requested if requested in VERSIONS else PROTOCOL
             self.initialized=True
-            return {'protocolVersion':self.protocol,'capabilities':{'tools':{},'resources':{'listChanged':True},'prompts':{}},'serverInfo':{'name':'GoalTree MCP','version':'0.1.0'},'instructions':'Read role context and canonical schemas before using tools. Application evidence and schema conformance are distinct.'+(' Read goaltree://goal/contract and status; compare approved alternatives and use goal checkpoints only for execution.' if self.goal else '')}
+            return {'protocolVersion':self.protocol,'capabilities':{'tools':{},'resources':{'listChanged':True},'prompts':{}},'serverInfo':{'name':'GoalTree MCP','version':'0.2.0'},'instructions':'Read role context and canonical schemas before using tools. Application evidence and schema conformance are distinct.'+(' Read goaltree://goal/contract and status; compare approved alternatives and use goal checkpoints only for execution.' if self.goal else '')}
         if method=='ping': return {}
         if method=='notifications/initialized':
             if self.initialized: self.ready=True

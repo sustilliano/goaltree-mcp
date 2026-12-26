@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "goaltree-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Role-scoped model context and adaptive goal navigation for development projects"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["jsonschema>=4.18,<5"]
+dependencies = ["jsonschema>=4.18,<5", "numpy>=1.24,<3"]
 
 [project.scripts]
 goaltree-mcp = "goaltree_mcp.project:main"
