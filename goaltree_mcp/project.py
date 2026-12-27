@@ -130,8 +130,12 @@ class ProjectContext(BaseContext):
         if artifact not in self.conversations: raise ValueError('Conversation outside role or unknown')
         return conversation_context(self.file_bytes(self.conversations[artifact],512*1024),self.terrain)
 
-    def planning_context(self,plans):
-        return self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
+    def goal_planning_context(self, goal, plans):
+        if self.terrain.paths:
+            return self.terrain.route_context(plans, self.goal_sources, goal)
+
+    def planning_context(self, plans):
+        return self.goal_planning_context(None, plans)
 
     def profile(self,profile):
         if profile not in self.visible_schemas: raise ValueError('Schema outside role or unknown')

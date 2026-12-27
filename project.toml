@@ -8,7 +8,7 @@ changelog_file = "CHANGELOG.md"
 prepare_branches = true
 release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version"]
+artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "terrain_test"]
 goals = ["separation", "standalone", "terrain", "revision"]
 
 [roles.reader]
@@ -52,7 +52,11 @@ file = "goaltree_mcp/graph.py"
 file = "goaltree_mcp/versioning.py"
 [artifacts.rgano]
 file = "goaltree_mcp/rgano.py"
+[artifacts.terrain_test]
+file = "tests/test_terrain.py"
 [goals.terrain]
+branch_version = "0.2.3.0"
+branch_base_commit = "e613c37110f4ab9bee048bfdac1016fcec52cfb3"
 description = "Recover RGANO structural analysis as route-planning context."
 status = "PARTIAL"
 requires = ["standalone"]

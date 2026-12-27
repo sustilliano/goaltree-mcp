@@ -183,7 +183,7 @@ class Goal:
         return goal_release_snapshot(self.context.base_version,self.contract,status)
 
     def compare(self):
-        return {'terrain':self.context.planning_context(list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
+        return {'terrain':self.context.goal_planning_context(self.contract['goal'], list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
 
     def customize(self,mode,route_id,description,tradeoffs,picks=None,steps=None,register=False):
         self.expire()
@@ -462,6 +462,10 @@ class BaseContext:
 
     def validate_route(self, goal, steps, order): pass
     def release_evidence(self, goal): return None
+    def goal_planning_context(self, goal, plans):
+        # Keep the original hook for adapters which do not use roadmap IDs.
+        return self.planning_context(plans)
+
     def planning_context(self, plans): return None
     def dependencies_for(self, step, result, goal): return None
     def dependency_check(self, step, result): return {'state':'UNKNOWN','reason':'No project dependency evaluator'}

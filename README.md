@@ -39,7 +39,16 @@ The engine exports a snapshot for independent review. Publication stays outside 
 
 Goal/session state and ad-hoc schemas currently remain in memory. Restarting does not resume checkpoint state. This is a local MCP service, not an OS sandbox or automatic code editor, and tool-returned observations are not independent evidence of correctness. Clients still own tool registration; this service cannot force a host model to use it before other host tools. The provided transport is the extracted stdio implementation, not a claim of official SDK certification. This is publicly viewable development-candidate source, not a package-registry publication; distribution licensing has not been selected by the owner.
 
-## RGANO as planning terrain (0.2.0)
+## RGANO as planning terrain
+
+On `goal/terrain` the branch build starts at `0.2.3.0.dev0`. The release
+baseline remains independent. With an exact visible roadmap ID as the
+contract goal, `goal_preview` and `goal_compare` include its declared sources
+even for routes that only read project state. Each route also reports sources
+named by checkpoints, import dependencies and syntax errors. Clusters and
+route mappings use one read of each source. None of these observations
+dispatch checkpoints or grant acceptance. Run `python tests/test_terrain.py`
+to check the stdio behavior.
 
 The standalone manifest automatically enables source analysis for explicitly role-visible source artifacts (recognized suffix or `kind = "source"`). Add `artifacts = ["artifact-id"]` to a roadmap goal to map it to implementation files. The same artifact IDs must be permitted for each role that can read that goal. Use `roadmap_start` to get dependency terrain; `goal_preview` and `goal_compare` include mapped source IDs, import context, ranked structural reuse candidates and recovered RGANO neighbor relaxation. Unmapped goals stay explicitly unmapped. This is a discovery and planning input, not an approval engine.
 

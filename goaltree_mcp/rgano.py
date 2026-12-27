@@ -418,7 +418,7 @@ class Terrain:
             for level,module,names in row.pop('_py_imports'):
                 package=list(path.parent.parts)
                 if level:
-                    if level>len(package)+1: unresolved.add('.'*level+module);continue
+                    if level>len(package): unresolved.add('.'*level+module);continue
                     prefix=package[:len(package)-level+1]
                     base='.'.join(prefix+([module] if module else []))
                 else: base=module
@@ -430,7 +430,9 @@ class Terrain:
         return rows,vectors
 
     def inspect(self):
-        rows,vectors=self.scan()
+        return self._inspect(*self.scan())
+
+    def _inspect(self, rows, vectors):
         pairs=[]
         ids=sorted(rows)
         for i,a in enumerate(ids):
@@ -471,25 +473,44 @@ class Terrain:
         return {'artifact':artifact,'sha256':rows[artifact]['sha256'],'feature_sha256':rows[artifact]['feature_sha256'],'rgir_counts':rows[artifact]['rgir_counts'],'vector':vectors[artifact].tolist(),'dimensions':len(vectors[artifact]),'basis':'Original RGIR token and operation vectors, not execution results.'}
 
     def cluster(self,k=4,clusters=4):
-        rows,vectors=self.scan();ids=sorted(rows)
+        return self._cluster(*self.scan(), k, clusters)
+
+    def _cluster(self, rows, vectors, k, clusters):
+        ids=sorted(rows)
         if len(ids)<2:
-            return {'nodes':[{'artifact':x,'label':0,'neighbors':[],'first_unchanged_iteration':None} for x in ids],'basis':'Insufficient sources for neighbor relaxation'}
+            return {'nodes':[{'artifact':x,'label':0,'neighbors':[],'first_unchanged_iteration':None} for x in ids],'terrain_sha256':digest({x:rows[x]['sha256'] for x in ids}), 'basis':'Insufficient sources for neighbor relaxation'}
         adj,meta=build_ksne_neighbors(np.stack([vectors[x] for x in ids]),k=min(k,len(ids)-1),kmeans_k=min(clusters,len(ids)))
         labels,stable=step_to_consensus_labels(adj)
         return {'nodes':[{'artifact':x,'label':int(labels[i]),'first_unchanged_iteration':int(stable[i]),'neighbors':[{'artifact':ids[j],'squared_distance':d} for j,d in adj[i]]} for i,x in enumerate(ids)],'parameters':meta,'terrain_sha256':digest({x:rows[x]['sha256'] for x in ids}),'basis':'Recovered RGANO KSNE-style graph and consensus label relaxation. First unchanged iteration is a heuristic, not proof of final convergence or architectural equivalence.'}
 
-    def route_context(self,plans,goal_sources):
-        t=self.inspect(); rows=t['sources']; alternatives=[]
-        for p in plans:
-            targets=set()
-            for s in p['steps']:
-                args=s['arguments']
-                if s['tool'] in {'rgano_analyze_file','rgano_find_similar','artifact_read'} and args.get('artifact') in rows: targets.add(args['artifact'])
-                if s['tool']=='commitment_context': targets.update(goal_sources.get(args.get('commitment_id'),[]))
-            required=set().union(*(set(self.closure(k,rows)) for k in targets)) if targets else set()
-            candidates=[x for x in t['pairs'] if (x['a'] in targets) != (x['b'] in targets)][:12]
-            alternatives.append({'route':p['id'],'mapped_sources':sorted(targets),'dependency_context':sorted(required-targets),'reuse_candidates':candidates,'mapping':'explicit project bindings' if targets else 'UNMAPPED — no source correspondence established'})
-        return {'terrain_sha256':t['terrain_sha256'],'source_count':len(rows),'routes':alternatives,'clusters':self.cluster(),'basis':t['basis'],'disposition':'Planning evidence only; no route approved or requirement satisfied.'}
+    def route_context(self, plans, goal_sources, goal=None):
+        # Features, dependency edges and clusters must describe the same bytes.
+        rows, vectors = self.scan()
+        terrain = self._inspect(rows, vectors)
+        declared = set(goal_sources.get(goal, ()))
+        alternatives = []
+        source_tools = {'rgano_analyze_file', 'rgano_find_similar', 'artifact_read',
+                        'rgano_suggest_connection', 'rgano_build_rgir_features'}
+        for plan in plans:
+            targets = declared.copy()
+            for step in plan['steps']:
+                args = step['arguments']
+                if step['tool'] in source_tools and args.get('artifact') in rows:
+                    targets.add(args['artifact'])
+                if step['tool'] in {'commitment_context', 'branch_prepare'}:
+                    targets.update(goal_sources.get(args['commitment_id'], ()))
+            required = set().union(*(self.closure(k, rows) for k in targets))
+            candidates = [pair for pair in terrain['pairs']
+                          if (pair['a'] in targets) != (pair['b'] in targets)][:12]
+            alternatives.append({
+                'route':plan['id'], 'goal_sources':sorted(declared), 'mapped_sources':sorted(targets),
+                'dependency_context':sorted(required-targets), 'reuse_candidates':candidates,
+                'syntax_errors':sorted(k for k in targets | required if rows[k]['parse']=='python_syntax_error'),
+                'mapping':'explicit project bindings' if targets else 'UNMAPPED — no source correspondence established',
+            })
+        return {'terrain_sha256':terrain['terrain_sha256'], 'source_count':len(rows),
+                'routes':alternatives, 'clusters':self._cluster(rows, vectors, 4, 4),
+                'basis':terrain['basis'], 'disposition':'Planning evidence only; no route approved or requirement satisfied.'}
 
     def register(self,context):
         context.add('rgano_introspect','Inspect role-scoped source structure and structural similarity.',obj(),lambda: self.inspect())
