@@ -1,7 +1,7 @@
 """Operator-only local milestone advancement. Never registered as an MCP tool."""
 import argparse
 import json
-import re
+import tomllib
 import tempfile
 from pathlib import Path
 
@@ -35,7 +35,9 @@ def review(project, contract, snapshot, reasons, package=False):
     args.pop('commitment_id')
     ctx.verify_base(repo, args['base_commit'])
     state = repo.verify(key, ctx.goal_graph[key], **args)
-    if (state['current_branch'] != state['goal_branch'] or state['commit'] != receipt['goal_commit']
+    origin = ctx.goals[key].get('branch_base_commit', args['base_commit'])
+    build = repo.build(milestone['version'], origin, state['commit'])
+    if (receipt.get('build') != build or state['current_branch'] != state['goal_branch'] or state['commit'] != receipt['goal_commit']
             or receipt['base_commit'] != args['base_commit'] or receipt['contract_sha256'] != ctx.goal.sha
             or receipt['next_milestone'] != milestone['version']
             or digest(receipt) != status['steps'][step['id']]['observation_sha256']
@@ -61,13 +63,12 @@ def review(project, contract, snapshot, reasons, package=False):
     entry = f'# [{new}] — {title}\n\nLocal operator review recorded.\n\n    {encode(record)}\n\n'
     updates = {'VERSION': (new+'\n').encode(), 'CHANGELOG.md':entry.encode()+old}
     if package:
-        for path, field in [('pyproject.toml','version'), ('goaltree_mcp/__init__.py','__version__')]:
-            raw = ctx.file_bytes(path).decode()
-            updated, count = re.subn(f'^{field} = "{re.escape(ctx.working_version)}"$',
-                                     f'{field} = "{new}"', raw, flags=re.M)
-            if count != 1:
-                raise ValueError('Package version mismatch')
-            updates[path] = updated.encode()
+        # The package reads VERSION on promotion. Never rewrite Python sources.
+        config = tomllib.loads(ctx.file_bytes('pyproject.toml').decode())
+        if (config['project']['name'] != 'goaltree-mcp'
+                or config['tool']['setuptools']['dynamic']['version']['attr'] != 'goaltree_mcp.__version__'
+                or evidence['branch']['build']['branch_version'] != new):
+            raise ValueError('Package version mismatch')
     return ctx.root, record, updates
 
 

@@ -32,12 +32,16 @@ file = "goaltree_mcp/core.py"
 
 [goals.separation]
 description = "Separate the goal engine from consumer-specific code."
-status = "PARTIAL"
+status = "CLOSED"
+branch_version = "0.1.1.0"
+branch_base_commit = "ef896e89e6662ceb58dcc8d0c2da478f3c71e957"
 requires = []
 
 [goals.standalone]
 description = "Use project-owned roles, schemas and goals without importing Almanac."
-status = "PARTIAL"
+status = "CLOSED"
+branch_version = "0.1.2.0"
+branch_base_commit = "ef896e89e6662ceb58dcc8d0c2da478f3c71e957"
 requires = ["separation"]
 
 [artifacts.project]
@@ -75,6 +79,7 @@ file = "tests/test_revision.py"
 file = "goaltree_mcp/review.py"
 
 [goals.revision]
+branch_version = "0.2.1.0"
 release_major = 1
 release_base_commit = "e76ef4573b78dc62de25b9a2198d41767f87e496"
 description = "Bind a roadmap goal to a verified local Git base and prepare its own branch through an approved checkpoint."

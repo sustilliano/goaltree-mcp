@@ -52,9 +52,13 @@ def execute(denied=False, held=False):
             snapshot = call('goal_release')
             evidence = snapshot['status']['release_evidence']
             disposition = snapshot['tree']['milestones'][0]['disposition']
+            build = result['observation']['build']
+            assert build['commit'] == result['observation']['goal_commit']
             if result['observation']['created']:
+                assert build['development_version'] == '1.0.0.1.dev0'
                 assert evidence['blockers'] and disposition == 'PENDING_OR_HELD'
             else:
+                assert build['development_version'] == '1.0.0.1.dev2'
                 assert disposition == 'REVIEW_REQUIRED' and evidence['changed_paths'] == ['VERSION', 'work']
                 assert snapshot['status']['requirements']['review']['state'] == 'REVIEW_REQUIRED'
                 assert evidence['branch']['goal_commit'] == git('rev-parse', 'HEAD')
@@ -101,6 +105,7 @@ requires = ["foundation"]
 status = "CLOSED"
 description = "Foundation"
 [goals.Ship]
+branch_version = "1.0.0.1"
 description = "Deliver"
 requires = ["base"]
 """)
@@ -176,6 +181,7 @@ requires = ["base"]
     (root/'VERSION').write_text('1.0.0.1.dev0\n')
     git('add','work','VERSION')
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'work')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', 'second')
     resumed = execute()
     assert not resumed['created'] and resumed['goal_commit'] == git('rev-parse', 'HEAD') != base
     snapshot_file = root.parent/'snapshot.json'
@@ -193,3 +199,42 @@ requires = ["base"]
     log = (root/'CHANGELOG.md').read_text()
     assert log.startswith('# [1.0.0.1]') and log.endswith(old_log)
     print(receipt['base_commit'], resumed['goal_commit'], snapshot['tree']['milestones'][0], log.splitlines()[0])
+
+# A fresh consumer can pin a fork in its manifest and share the same base
+# across two branches. The MCP reads current tips even within one session.
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    manifest = root / 'project.toml'
+    git('init', '-q', '-b', 'main')
+    def commit(message):
+        git('-c','user.name=Test','-c','user.email=test@example.org','commit','--allow-empty','-qm',message)
+    commit('origin')
+    origin = git('rev-parse','HEAD')
+    manifest.write_text(f"""[project]
+name = "Fork"
+version = "1.0.0"
+[roles.writer]
+goals = ["one", "two"]
+[goals.one]
+description = "First"
+branch_version = "1.0.1.0"
+branch_base_commit = "{origin}"
+[goals.two]
+description = "Second"
+branch_version = "1.0.2.0"
+branch_base_commit = "{origin}"
+""")
+    git('branch','goal/two')
+    git('switch','-qc','goal/one')
+    with server() as call:
+        assert call('project_state')['version'] == '1.0.1.0.dev0'
+        for n in (1,2):
+            commit('change')
+            state = call('project_state')
+            assert state['version'] == f'1.0.1.0.dev{n}'
+            assert state['build']['commit'] == git('rev-parse','HEAD')
+        git('switch','-q','goal/two')
+        assert call('project_state')['version'] == '1.0.2.0.dev0'
+        commit('other')
+        assert call('project_state')['version'] == '1.0.2.0.dev1'
+        assert call('commitment_context',commitment_id='one')['git']['build']['commit_count'] == 2

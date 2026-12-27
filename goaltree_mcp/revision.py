@@ -1,6 +1,7 @@
 """Local Git observations and create-only goal refs for trusted worktrees."""
 import hashlib
 import os
+import re
 import subprocess
 
 
@@ -43,6 +44,18 @@ class Repository:
         if self.git('show-ref', '--verify', '--quiet', ref, optional=True) is None:
             return None
         return self.git('show-ref', '--verify', '--hash', ref)
+
+    def build(self, version, base, tip):
+        """Count each first-parent step once, including empty and merge commits."""
+        if not isinstance(version, str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}', version):
+            raise ValueError('Expected a four-component branch version')
+        if not isinstance(base, str) or not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', base):
+            raise ValueError('Expected a pinned branch origin')
+        count = int(self.git('rev-list', '--first-parent', '--count', base+'..'+tip))
+        if self.git('rev-parse', '--verify', f'{tip}~{count}') != base:
+            raise ValueError('Branch origin is outside first-parent history')
+        return dict(branch_version=version, branch_base_commit=base, commit=tip,
+                    commit_count=count, development_version=f'{version}.dev{count}')
 
     def inspect(self, goal, requires):
         branch = 'goal/' + goal
@@ -88,3 +101,22 @@ class Repository:
             raise ValueError('Goal ref changed. Inspect before resuming.')
         return {**state, 'goal_commit': tip or base_commit, 'created': not tip,
                 'commitment_id': goal, 'base_branch': base_branch, 'base_commit': base_commit}
+
+def current_build(root, goals):
+    """Only derive an identity when the local history verifies the declared fork."""
+    try:
+        repo = Repository(root)
+        ref = repo.git('symbolic-ref', '-q', 'HEAD', optional=True)
+        prefix = 'refs/heads/goal/'
+        if not ref or not ref.startswith(prefix):
+            return None
+        goal = ref[len(prefix):]
+        declaration = goals.get(goal, {})
+        origin = declaration.get('branch_base_commit', declaration.get('release_base_commit'))
+        if origin and 'branch_version' in declaration:
+            tip = repo.tip('goal/' + goal)
+            if tip:
+                return dict(goal=goal, **repo.build(declaration['branch_version'], origin, tip))
+    except (OSError, ValueError):
+        return None
+    return None

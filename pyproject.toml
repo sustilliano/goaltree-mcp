@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "goaltree-mcp"
-version = "0.2.1.0.dev0"
+dynamic = ["version"]
 description = "Role-scoped model context and adaptive goal navigation for development projects"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,3 +15,6 @@ goaltree-mcp = "goaltree_mcp.project:main"
 
 [tool.setuptools.packages.find]
 include = ["goaltree_mcp*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "goaltree_mcp.__version__"}

@@ -10,7 +10,7 @@ import sys
 import tomllib
 from jsonschema import Draft202012Validator
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
-from .revision import Repository
+from .revision import Repository, current_build
 from .versioning import VERSION_PATTERN, release_base, next_milestone
 from .graph import dependency_order
 from .rgano import Terrain, SOURCE_SUFFIXES, conversation_context
@@ -36,7 +36,7 @@ class ProjectContext(BaseContext):
         self.changelog_file = config['project'].get('changelog_file')
         version = self.file_bytes(self.version_file).decode().strip() if self.version_file else config['project']['version']
         self.working_version = version
-        if version.endswith('.dev0') and 'development_base' in config['project']:
+        if re.search(r'\.dev[0-9]+$', version) and 'development_base' in config['project']:
             version = config['project']['development_base']
         super().__init__(role,version,role_config.get('release_versions') is True)
         self.schemas = config.get('schemas',{})
@@ -49,6 +49,9 @@ class ProjectContext(BaseContext):
         for allowed,available in [(self.visible_schemas,self.schemas),(self.visible_artifacts,self.artifacts),(self.visible_goals,self.goals)]:
             if not allowed<=available.keys(): raise ValueError('Role references unknown project item')
         self.schema_graph={k:checked_ids(v.get('requires',[]),'schema prerequisites') for k,v in self.schemas.items()}
+        versions = [g['branch_version'] for g in self.goals.values() if 'branch_version' in g]
+        if not all(isinstance(v,str) for v in versions) or len(set(versions)) != len(versions):
+            raise ValueError('Each goal branch needs a distinct branch version')
         self.goal_graph={k:checked_ids(v.get('requires',[]),'goal prerequisites') for k,v in self.goals.items()}
         dependency_order(self.schema_graph); dependency_order(self.goal_graph)
         for visible, graph in [(self.visible_schemas,self.schema_graph),(self.visible_goals,self.goal_graph)]:
@@ -110,6 +113,12 @@ class ProjectContext(BaseContext):
                                    'PLAN_BOUND' if self.goal and self.goal.release_tree else
                                    'PLAN_REQUIRED' if re.fullmatch(VERSION_PATTERN, out['release_base']) else
                                    'INVALID_RELEASE_BASE')
+        build = current_build(self.root, self.goals)
+        if build:
+            if build['goal'] in self.visible_goals:
+                out['build'] = build
+            if current != build['branch_version']:
+                out['version'] = build['development_version']
         if self.changelog_file:
             out['changelog_sha256']=hashlib.sha256(self.file_bytes(self.changelog_file)).hexdigest()
         return out
@@ -138,6 +147,12 @@ class ProjectContext(BaseContext):
             git = Repository(self.root).inspect(commitment_id, self.goal_graph[commitment_id])
         except (OSError, ValueError):
             git = None
+        origin = g.get('branch_base_commit', g.get('release_base_commit'))
+        if git and origin and 'branch_version' in g and git['goal_commit']:
+            try:
+                git['build'] = Repository(self.root).build(g['branch_version'], origin, git['goal_commit'])
+            except (OSError, ValueError):
+                git['build'] = None
         gates = self.gates(commitment_id)
         if 'release_major' in g and self.release_enabled:
             prefix, minor = next_milestone(self.base_version, g['release_major'])
@@ -208,8 +223,13 @@ class ProjectContext(BaseContext):
                 or 'release_base_commit' in declaration
                 and declaration['release_base_commit'] != actions[0]['arguments']['base_commit']):
             raise ValueError('Release plan differs from declared goal or base commit')
+        planned = goal.release_tree['milestones'][0]['version']
+        if (declaration.get('branch_version', planned) != planned or
+                any(k != key and g.get('branch_version') == planned for k,g in self.goals.items())):
+            raise ValueError('Next milestone must match this branch and have a unique version')
         if (self.working_version != self.base_version and
-                self.working_version != goal.release_tree['milestones'][0]['version']+'.dev0'):
+                not re.fullmatch(re.escape(planned) + r'\.dev[0-9]+',
+                                 self.working_version)):
             raise ValueError('Development version differs from next milestone')
         first = goal.release_tree['milestones'][0]['requirements']
         if (not set(actions[0]['checks']) <= set(first)
@@ -280,7 +300,15 @@ class ProjectContext(BaseContext):
             raise ValueError('Unresolved gates: ' + ', '.join(gates['blockers']))
         repo = Repository(self.root)
         self.verify_base(repo, binding['base_commit'])
+        declaration = self.goals[commitment_id]
+        origin = declaration.get('branch_base_commit', binding['base_commit'])
+        version = declaration.get('branch_version', self.goal.release_tree['milestones'][0]['version'])
+        tip = repo.tip('goal/' + commitment_id) or binding['base_commit']
+        build = repo.build(version, origin, tip)
         receipt = repo.prepare(commitment_id, self.goal_graph[commitment_id], **binding)
+        if receipt['goal_commit'] != tip:
+            raise ValueError('Branch changed while preparing version')
+        receipt['build'] = build
         return {**receipt, 'recorded_version':self.base_version, 'base_version':release_base(self.base_version),
                 'next_milestone':self.goal.release_tree['milestones'][0]['version'],
                 'contract_sha256':self.goal.sha, 'gates':gates}
@@ -354,7 +382,7 @@ class ProjectContext(BaseContext):
         return checks
 
     def role_context(self):
-        return {**super().role_context(),'project':self.project,'version':self.working_version,'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
+        return {**super().role_context(),'project':self.project,'version':self.project_state()['version'],'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
 
     def project_resources(self):
         rows=[{'uri':'goaltree://project/'+n,'name':n,'mimeType':'application/json'} for n in (('state','roadmap','terrain') if self.terrain.paths else ('state','roadmap'))]

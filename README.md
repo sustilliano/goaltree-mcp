@@ -4,6 +4,21 @@ Original project by [sustilliano](https://github.com/sustilliano).
 
 A project-independent Model Context Protocol service for navigating development goals. The goal is the destination; requirements are constraints; checkpoints, dependencies, hybrid routes and recovery destinations determine the path. The consumer project owns its roadmap, schemas, evidence, operations and release policy. The engine does not contain Planetary Almanac's roadmap or require its runtime.
 
+## Branch versions
+
+Each goal branch owns a distinct four-part `branch_version` in its goal table.
+Pin `branch_base_commit` to the full Git commit at the fork, or reuse
+`release_base_commit` when the two origins coincide. The branch starts at
+`.dev0`. Each first-parent commit increments the suffix once. A merge counts
+once, empty commits count, and uncommitted edits do not count. The same commit
+can anchor two distinct branch versions. No history or tags are rewritten.
+
+For a full checkout, `project_state.build` and the goal's `git.build` expose
+the verified origin, tip, commit count and development version. Source imports
+and wheel builds use that history. `VERSION` stores a fallback stamp for
+archives without Git history. A missing or unverifiable origin supplies no
+verified count. Development bumps never satisfy acceptance or publish releases.
+
 ## Run locally
 
 Requires Python 3.11+, `jsonschema>=4.18,<5`, and `numpy>=1.24,<3`. From this extracted directory, either install into a local environment (`python -m pip install .`) or run `python -m goaltree_mcp --project project.toml --role maintainer` directly if jsonschema is already available. Register that command and its arguments as a **stdio** MCP server in your compatible agent host; set its working directory or use absolute project paths. MCP messages occupy stdout; diagnostics go to stderr. No web service or camera hardware is needed.
@@ -80,7 +95,7 @@ No remote operations, checkout, merge or roadmap edits are performed by this too
 For this branch the recorded parent is `0.2.0`. A three-part baseline maps to
 subgoal zero (`0.2.0.0`) for calculation only. The revision goal declares
 `release_major = 1`, so the next goal starts at minor zero, `0.2.1.0`.
-The development build uses the PEP 440 suffix `.dev0` and reads its recorded
+The development build uses the PEP 440 suffix `.devN` and reads its recorded
 parent from `project.development_base`. A four-part release retains its actual
 minor. Continuing the same goal advances that minor by one.
 
