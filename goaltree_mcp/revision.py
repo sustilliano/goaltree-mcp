@@ -12,14 +12,14 @@ class Repository:
         common = self.git('rev-parse', '--path-format=absolute', '--git-common-dir')
         self.identity = hashlib.sha256(os.fsencode(common) + b'\0' + os.fsencode(root)).hexdigest()
 
-    def git(self, *args, optional=False):
+    def git(self, *args, optional=False, transaction=None):
         env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
         env.update(GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1', GIT_TERMINAL_PROMPT='0')
         try:
             result = subprocess.run(
                 ['git', '--no-replace-objects', '-c', 'core.hooksPath=' + os.devnull,
                  '-c', 'core.fsmonitor=false', *args], cwd=self.root, env=env,
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                input=(transaction or "").encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 timeout=10)
         except (OSError, subprocess.TimeoutExpired):
             raise ValueError('Git unavailable or timed out. Inspect refs before retrying.') from None
@@ -34,7 +34,9 @@ class Repository:
         self.git('check-ref-format', ref)
         if self.git('symbolic-ref', '-q', ref, optional=True):
             raise ValueError('Symbolic branch refused')
-        return self.git('rev-parse', '--verify', '--quiet', ref, optional=True)
+        if self.git('show-ref', '--verify', '--quiet', ref, optional=True) is None:
+            return None
+        return self.git('show-ref', '--verify', '--hash', ref)
 
     def inspect(self, goal, requires):
         branch = 'goal/' + goal
@@ -65,8 +67,12 @@ class Repository:
         if tip:
             self.git('merge-base', '--is-ancestor', base_commit, tip)
         else:
-            self.git('update-ref', '--no-deref', 'refs/heads/' + branch, base_commit,
-                     '0' * len(base_commit))
+            # Git validates ref names above. Only observed full object IDs enter the transaction.
+            commands = [f'verify refs/heads/{base_branch} {base_commit}']
+            for key, oid in dependencies.items():
+                commands.append(f"verify refs/heads/goal/{key} {oid or '0' * len(base_commit)}")
+            commands.append(f'create refs/heads/{branch} {base_commit}')
+            self.git('update-ref', '--no-deref', '--stdin', transaction='\n'.join(commands) + '\n')
         if self.tip(branch) != (tip or base_commit):
             raise ValueError('Goal ref changed. Inspect before resuming.')
         return {**state, 'goal_commit': tip or base_commit, 'created': not tip,

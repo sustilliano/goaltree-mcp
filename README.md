@@ -35,3 +35,35 @@ The standalone manifest automatically enables source analysis for explicitly rol
 - `rgano_process_conversation`: optional, for an explicitly role-allowed artifact declared with `kind = "conversation"` and a supported local JSON export. Recovers fenced code hashes and similarity candidates in memory; no automatic interpretation of history as instructions, and no writes.
 
 Scope limits: 48 source artifacts, 256 KiB per source, 2 MiB total; conversation input 512 KiB, at most 32 reported fenced blocks. Relative Python imports are resolved against manifest-root module paths only; dynamic imports, other languages' dependency resolution, and package aliasing are not fully mapped. The original regex normalization and RGIR extraction are heuristic. Source fingerprints and current file hashes supplement, rather than replace, real application execution. No auto-generated alternatives or automatic edits: operators approve the exact route; recovered unrestricted RGANO file modification is deliberately not exposed. State is still session-local. Existing consumer adapters can use `Terrain` and its `register` method, and implement the new `planning_context(plans)` hook; the previous Almanac patch is not updated or revalidated in this release.
+
+## Prepare a local goal branch (unreleased)
+
+Use a trusted local Git worktree with the manifest at its root. Git must be installed
+and the repository configuration and filters must be trusted. Run the stdio command
+above with the consumer manifest. Set `prepare_branches = true` only in the
+authorized role table. Other roles can inspect their visible goals. Missing Git,
+invalid refs or a manifest outside a worktree root yield `git: null` on discovery.
+
+1. On the clean base branch call `commitment_context` with the exact roadmap
+   `commitment_id`. Inspect `git` and independently confirm the base and dependency
+   tips. Each direct prerequisite maps to its local `goal/<ID>` tip. A null tip
+   means no local ref and must be explicitly approved as null. Present tips must
+   be ancestors of the base. Neither observation establishes goal acceptance.
+2. In the approved goal JSON set `goal` to that ID. Use a `branch_prepare`
+   step with arguments `commitment_id`, `worktree`, `base_branch`, `base_commit`,
+   and `dependencies`, copying the last four from `git.worktree`, `git.current_branch`,
+   `git.commit`, and `git.dependencies`. Check `/goal_branch` for equality with
+   `goal/<ID>` and retain operator review for implementation. See
+   [the runnable contract](tests/test_revision.py) for a complete example.
+3. Save the contract outside the checkout. Relaunch with `--goal-file PATH`,
+   call `goal_select` then `goal_step` for that checkpoint. Inspect
+   `observation.goal_branch` and `observation.goal_commit`. Only the local ref
+   is created. Existing tips must descend from the pinned base. For this project
+   Codex can then run `git switch goal/revision` in a clean, available checkout
+   and compare `git rev-parse HEAD` to the receipt before editing.
+
+The saved contract and local ref preserve goal ID, base and current work tip
+while those files survive. Reopen the same contract and inspect `roadmap_start`
+before explicitly selecting again. Selection, action history and review state
+are session-local. A moved base or changed dependency requires fresh approval.
+No remote operations, checkout, merge or roadmap edits are performed by this tool.
