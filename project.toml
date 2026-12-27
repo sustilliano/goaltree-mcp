@@ -121,7 +121,7 @@ file = "tests/test_action.py"
 
 [goals.observer-action]
 description = "Run scoped workspace observations on GitHub with configuration owned by each fork."
-status = "OPEN"
+status = "CLOSED"
 requires = ["planekey-observer"]
 branch_version = "0.2.2.1"
 release_major = 2
