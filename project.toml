@@ -83,6 +83,6 @@ branch_version = "0.2.1.0"
 release_major = 1
 release_base_commit = "e76ef4573b78dc62de25b9a2198d41767f87e496"
 description = "Bind a roadmap goal to a verified local Git base and prepare its own branch through an approved checkpoint."
-status = "PARTIAL"
+status = "CLOSED"
 requires = ["standalone"]
 artifacts = ["project", "revision", "versioning", "core", "review"]
