@@ -146,3 +146,43 @@ create a competing local branch. Git fetch and checkout remain external.
 A new checkout has a new worktree identity. Review and bind its exact
 arguments to a new local contract before selecting a route. Old approvals
 and checkpoint results never transfer automatically.
+
+## Local workspace observer
+
+The optional observer runs inside the trusted stdio process. Install a reviewed
+local provider in the same Python environment. Only the operator's command line
+selects an installed `goaltree.observers` entry point. The manifest cannot load
+Python or commands. An installed provider is trusted code, not sandboxed.
+
+```sh
+python -m goaltree_mcp --project project.toml --role maintainer --observer planekey
+```
+
+Set `observe_workspace = true` in the role. A goal's `observe_artifacts`
+must name 1–48 role-visible artifact IDs. The server reads up to 256 KiB per
+file and 2 MiB total. Call `workspace_observe` with
+`{"commitment_id":"planekey-observer"}` and optionally a short `suggestion`.
+No caller chooses a path or service endpoint. The provider receives only
+`(files, project_name, goal_id, suggestion)` where files maps relative names to
+bytes. Return lowercase SHA-256 strings for `workspace_hash`, `report_hash`,
+and each file in `source_hashes`, plus `risk_level`, `high_risk_files` and
+a `suggestion_hash` when requested. GoalTree verifies exact source coverage.
+Aggregate hashes and risk estimates are local provider observations only.
+
+Bind the observed digest to an explicit `workspace_observe` checkpoint using
+`/observation_sha256` after every prerequisite acceptance and directly before
+`branch_prepare`. Include both checks and operator review in the first milestone.
+Relaunch with the same provider and the approved `--goal-file`. Changes to
+observed bytes hold the active route. Branch preparation, `goal_release` and
+the external review command recheck evidence. Use the same `--observer` for
+review. A missing provider cannot satisfy an observed release.
+
+On this branch, the pinned CLOSED revision commit provides the accepted
+`0.2.1.0` predecessor for planning `0.2.2.0`. The older recorded `0.2.0`
+changelog remains the publication history. The original observer fork
+determines the development counter independently. The previous revision
+section describes the parent branch.
+
+Run `python tests/test_observer.py planekey` with the provider installed to
+exercise the local stdio gate in a disposable repository. No Bridge access,
+credentials or publication are needed.

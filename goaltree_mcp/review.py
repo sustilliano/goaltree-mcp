@@ -5,18 +5,19 @@ import tomllib
 import tempfile
 from pathlib import Path
 
+from . import observer
 from .core import digest, encode
 from .project import ProjectContext, read_contract
 from .revision import Repository
 from .versioning import goal_release_snapshot
 
 
-def review(project, contract, snapshot, reasons, package=False):
-    ctx = ProjectContext(project, contract['role'], contract)
+def review(project, contract, snapshot, reasons, package=False, provider=None):
+    ctx = ProjectContext(project, contract['role'], contract, provider)
     status = snapshot['status']
     if ('branch_prepare' not in ctx.tools or not ctx.goal.release_tree
             or status['contract_sha256'] != ctx.goal.sha
-            or goal_release_snapshot(ctx.base_version, contract, status) != snapshot):
+            or goal_release_snapshot(ctx.goal.release_base, contract, status) != snapshot):
         raise ValueError('Contract or snapshot mismatch')
     milestone = snapshot['tree']['milestones'][0]
     if milestone['disposition'] != 'REVIEW_REQUIRED':
@@ -33,7 +34,10 @@ def review(project, contract, snapshot, reasons, package=False):
     repo = Repository(ctx.root)
     args = dict(step['arguments'])
     args.pop('commitment_id')
-    ctx.verify_base(repo, args['base_commit'])
+    ctx.verify_base(repo, args['base_commit'], key)
+    actual = observer.recheck(ctx,key,{s['id']:s for s in plan['steps']},status['steps'])
+    if actual != evidence.get('workspace') or ctx.predecessor(key) != receipt.get('predecessor'):
+        raise ValueError('Workspace or predecessor changed')
     state = repo.verify(key, ctx.goal_graph[key], **args)
     origin = ctx.goals[key].get('branch_base_commit', args['base_commit'])
     build = repo.build(milestone['version'], origin, state['commit'])
@@ -78,10 +82,11 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument('--approve-review', metavar='SNAPSHOT_SHA256')
     parser.add_argument('--goaltree-package', action='store_true')
+    parser.add_argument('--observer')
     args = parser.parse_args()
     root, record, updates = review(args.project, read_contract(args.contract),
                                    json.loads(args.snapshot.read_bytes()),
-                                   json.loads(args.reasons.read_bytes()), args.goaltree_package)
+                                   json.loads(args.reasons.read_bytes()), args.goaltree_package, args.observer)
     print(encode(dict(record=record, metadata=list(updates))))
     if args.approve_review is None:
         return

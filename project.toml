@@ -6,9 +6,10 @@ changelog_file = "CHANGELOG.md"
 
 [roles.maintainer]
 prepare_branches = true
+observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version"]
+artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test"]
 goals = ["separation", "standalone", "terrain", "revision", "planekey-observer"]
 
 [roles.reader]
@@ -87,7 +88,17 @@ status = "CLOSED"
 requires = ["standalone"]
 artifacts = ["project", "revision", "versioning", "core", "review"]
 
+[artifacts.observer]
+file = "goaltree_mcp/observer.py"
+[artifacts.observer_test]
+file = "tests/test_observer.py"
+
 [goals.planekey-observer]
+release_major = 2
+release_predecessor = "revision"
+release_base_commit = "838db5d93190994f35e026d4fa9b4c14a5d69c1d"
+artifacts = ["observer", "project", "core", "review"]
+observe_artifacts = ["observer", "project", "core", "review", "observer_test", "manifest", "version", "readme"]
 branch_version = "0.2.2.0"
 branch_base_commit = "3a12ea04470e9115aceb0680a5b02217d2f05d19"
 description = "Adapt PlaneKey VSE Env-Observer and its original scanner for read-only workspace hashes, environment identity and evidence receipts. Apply GoalTree role, prerequisite, branch, version and review gates. No live Bridge calls or automatic acceptance."
