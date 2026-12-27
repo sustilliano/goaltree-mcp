@@ -1,5 +1,6 @@
 """Shared goal engine and MCP stdio transport. Project integrations are injected."""
 import hashlib, json, math, re, sys, time
+from . import __version__
 from .graph import dependency_order, missing_prerequisites
 from .versioning import goal_versions, goal_release_snapshot
 
@@ -563,7 +564,7 @@ class BaseContext:
             if self.initialized: raise RPCError(-32600,'Already initialized')
             requested=p.get('protocolVersion'); self.protocol=requested if requested in VERSIONS else PROTOCOL
             self.initialized=True
-            return {'protocolVersion':self.protocol,'capabilities':{'tools':{},'resources':{'listChanged':True},'prompts':{}},'serverInfo':{'name':'GoalTree MCP','version':'0.2.0'},'instructions':'Read role context and canonical schemas before using tools. Application evidence and schema conformance are distinct.'+(' Read goaltree://goal/contract and status; compare approved alternatives and use goal checkpoints only for execution.' if self.goal else '')}
+            return {'protocolVersion':self.protocol,'capabilities':{'tools':{},'resources':{'listChanged':True},'prompts':{}},'serverInfo':{'name':'GoalTree MCP','version':__version__},'instructions':'Read role context and canonical schemas before using tools. Application evidence and schema conformance are distinct.'+(' Read goaltree://goal/contract and status; compare approved alternatives and use goal checkpoints only for execution.' if self.goal else '')}
         if method=='ping': return {}
         if method=='notifications/initialized':
             if self.initialized: self.ready=True

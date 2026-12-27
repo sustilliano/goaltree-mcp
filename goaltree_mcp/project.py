@@ -9,7 +9,7 @@ import sys
 import tomllib
 from jsonschema import Draft202012Validator
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
-from .revision import Repository
+from .revision import Repository, current_build
 from .graph import dependency_order
 from .rgano import Terrain, SOURCE_SUFFIXES, conversation_context
 
@@ -44,6 +44,9 @@ class ProjectContext(BaseContext):
         for allowed,available in [(self.visible_schemas,self.schemas),(self.visible_artifacts,self.artifacts),(self.visible_goals,self.goals)]:
             if not allowed<=available.keys(): raise ValueError('Role references unknown project item')
         self.schema_graph={k:checked_ids(v.get('requires',[]),'schema prerequisites') for k,v in self.schemas.items()}
+        versions = [g['branch_version'] for g in self.goals.values() if 'branch_version' in g]
+        if not all(isinstance(v,str) for v in versions) or len(set(versions)) != len(versions):
+            raise ValueError('Each goal branch needs a distinct branch version')
         self.goal_graph={k:checked_ids(v.get('requires',[]),'goal prerequisites') for k,v in self.goals.items()}
         dependency_order(self.schema_graph); dependency_order(self.goal_graph)
         for visible, graph in [(self.visible_schemas,self.schema_graph),(self.visible_goals,self.goal_graph)]:
@@ -97,6 +100,12 @@ class ProjectContext(BaseContext):
         current=self.file_bytes(self.version_file).decode().strip() if self.version_file else self.base_version
         if current!=self.base_version or hashlib.sha256(self.manifest.read_bytes()).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
         out={'project':self.project,'version':current,'role':self.role,'manifest_sha256':self.config_sha256}
+        build = current_build(self.root, self.goals)
+        if build:
+            if build['goal'] in self.visible_goals:
+                out['build'] = build
+            if current != build['branch_version']:
+                out['version'] = build['development_version']
         if self.changelog_file:
             out['changelog_sha256']=hashlib.sha256(self.file_bytes(self.changelog_file)).hexdigest()
         return out
@@ -125,6 +134,12 @@ class ProjectContext(BaseContext):
             git = Repository(self.root).inspect(commitment_id, self.goal_graph[commitment_id])
         except (OSError, ValueError):
             git = None
+        origin = g.get('branch_base_commit', g.get('release_base_commit'))
+        if git and origin and 'branch_version' in g and git['goal_commit']:
+            try:
+                git['build'] = Repository(self.root).build(g['branch_version'], origin, git['goal_commit'])
+            except (OSError, ValueError):
+                git['build'] = None
         return {'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
 
     def prepare_branch(self, commitment_id, **binding):
@@ -181,7 +196,7 @@ class ProjectContext(BaseContext):
         return checks
 
     def role_context(self):
-        return {**super().role_context(),'project':self.project,'version':self.base_version,'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
+        return {**super().role_context(),'project':self.project,'version':self.project_state()['version'],'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
 
     def project_resources(self):
         rows=[{'uri':'goaltree://project/'+n,'name':n,'mimeType':'application/json'} for n in (('state','roadmap','terrain') if self.terrain.paths else ('state','roadmap'))]

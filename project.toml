@@ -30,12 +30,16 @@ file = "goaltree_mcp/core.py"
 
 [goals.separation]
 description = "Separate the goal engine from consumer-specific code."
-status = "PARTIAL"
+status = "CLOSED"
+branch_version = "0.1.1.0"
+branch_base_commit = "ef896e89e6662ceb58dcc8d0c2da478f3c71e957"
 requires = []
 
 [goals.standalone]
 description = "Use project-owned roles, schemas and goals without importing Almanac."
-status = "PARTIAL"
+status = "CLOSED"
+branch_version = "0.1.2.0"
+branch_base_commit = "ef896e89e6662ceb58dcc8d0c2da478f3c71e957"
 requires = ["separation"]
 
 [artifacts.project]
@@ -56,12 +60,16 @@ artifacts = ["core", "project", "rgano", "graph"]
 file = "goaltree_mcp/revision.py"
 
 [goals.revision]
+branch_version = "0.2.1.0"
+branch_base_commit = "e76ef4573b78dc62de25b9a2198d41767f87e496"
 description = "Bind a roadmap goal to a verified local Git base and prepare its own branch through an approved checkpoint."
 status = "PARTIAL"
 requires = ["standalone"]
 artifacts = ["project", "revision"]
 
 [goals.planekey-observer]
+branch_version = "0.2.2.0"
+branch_base_commit = "3a12ea04470e9115aceb0680a5b02217d2f05d19"
 description = "Adapt PlaneKey VSE Env-Observer and its original scanner for read-only workspace hashes, environment identity and evidence receipts. Apply GoalTree role, prerequisite, branch, version and review gates. No live Bridge calls or automatic acceptance."
 status = "OPEN"
 requires = ["revision"]

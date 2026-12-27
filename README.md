@@ -1,8 +1,23 @@
-# GoalTree MCP — 0.2.0 development candidate
+# GoalTree MCP — PlaneKey observer development branch
 
 Original project by [sustilliano](https://github.com/sustilliano).
 
 A project-independent Model Context Protocol service for navigating development goals. The goal is the destination; requirements are constraints; checkpoints, dependencies, hybrid routes and recovery destinations determine the path. The consumer project owns its roadmap, schemas, evidence, operations and release policy. The engine does not contain Planetary Almanac's roadmap or require its runtime.
+
+## Branch versions
+
+Each goal branch owns a distinct four-part `branch_version` in its goal table.
+Pin `branch_base_commit` to the full Git commit at the fork, or reuse
+`release_base_commit` when the two origins coincide. The branch starts at
+`.dev0`. Each first-parent commit increments the suffix once. A merge counts
+once, empty commits count, and uncommitted edits do not count. The same commit
+can anchor two distinct branch versions. No history or tags are rewritten.
+
+For a full checkout, `project_state.build` and the goal's `git.build` expose
+the verified origin, tip, commit count and development version. Source imports
+and wheel builds use that history. `VERSION` stores a fallback stamp for
+archives without Git history. A missing or unverifiable origin supplies no
+verified count. Development bumps never satisfy acceptance or publish releases.
 
 ## Run locally
 
