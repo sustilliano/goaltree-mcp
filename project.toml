@@ -7,7 +7,7 @@ changelog_file = "CHANGELOG.md"
 prepare_branches = true
 schemas = ["context", "goal"]
 artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision"]
-goals = ["separation", "standalone", "terrain", "revision"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer"]
 
 [roles.reader]
 schemas = ["context"]
@@ -60,3 +60,8 @@ description = "Bind a roadmap goal to a verified local Git base and prepare its 
 status = "PARTIAL"
 requires = ["standalone"]
 artifacts = ["project", "revision"]
+
+[goals.planekey-observer]
+description = "Adapt PlaneKey VSE Env-Observer and its original scanner for read-only workspace hashes, environment identity and evidence receipts. Apply GoalTree role, prerequisite, branch, version and review gates. No live Bridge calls or automatic acceptance."
+status = "OPEN"
+requires = ["revision"]
