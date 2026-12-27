@@ -7,17 +7,31 @@ def canonical_sha(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def release_base(version):
+    """A three-component package baseline starts at subgoal zero."""
+    if re.fullmatch(r'[0-9]+(?:\.[0-9]+){2}', version):
+        return version + '.0'
+    return version
+
+
+def next_milestone(base, target):
+    base = release_base(base)
+    if not re.fullmatch(VERSION_PATTERN, base):
+        raise ValueError('Invalid release baseline')
+    a,b,major,minor=map(int,base.split('.'))
+    if type(target) is not int or target not in (major,major+1):
+        raise ValueError('Goal major must continue current goal or start next goal')
+    return f'{a}.{b}.{target}', minor+1 if target==major else 0
+
+
 def goal_versions(base, contract):
     plan=contract.get('release')
     if plan is None:
         return None
-    if not re.fullmatch(VERSION_PATTERN, base) or plan['base_version']!=base:
+    base = release_base(base)
+    if plan['base_version']!=base:
         raise ValueError('Release plan must name the current baseline')
-    a,b,major,minor=map(int,base.split('.'))
-    target=plan['major']
-    if type(target) is not int or target not in (major,major+1):
-        raise ValueError('Goal major must continue current goal or start next goal')
-    first=minor+1 if target==major else 0
+    prefix,first = next_milestone(base, plan['major'])
     ids={r['id'] for r in contract['requirements']}
     machine={r['id'] for r in contract['requirements'] if r['mode']=='check'}
     mapped=set(); rows=[]
@@ -26,9 +40,9 @@ def goal_versions(base, contract):
         if m['minor']!=first+offset or not keys or not keys<=ids or keys&mapped or not keys&machine:
             raise ValueError('Milestones must be consecutive, uniquely own requirements, and include a machine checkpoint')
         mapped|=keys
-        rows.append({'version':f'{a}.{b}.{target}.{m["minor"]}', 'title':m['title'],'requirements':sorted(keys)})
+        rows.append({'version':f'{prefix}.{m["minor"]}', 'title':m['title'],'requirements':sorted(keys)})
     if mapped!=ids: raise ValueError('Release tree must account for every goal requirement')
-    return {'base_version':base,'goal_version':f'{a}.{b}.{target}.0','goal':plan['goal'],'milestones':rows}
+    return {'base_version':base,'goal_version':f'{prefix}.0','goal':plan['goal'],'milestones':rows}
 
 
 def goal_release_snapshot(base, contract, status):

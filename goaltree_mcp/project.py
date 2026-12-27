@@ -5,13 +5,13 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import sys
 import re
-from .versioning import VERSION_PATTERN
+import sys
 import tomllib
 from jsonschema import Draft202012Validator
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
 from .revision import Repository
+from .versioning import VERSION_PATTERN, release_base, next_milestone
 from .graph import dependency_order
 from .rgano import Terrain, SOURCE_SUFFIXES, conversation_context
 
@@ -35,7 +35,10 @@ class ProjectContext(BaseContext):
         self.version_file = config['project'].get('version_file')
         self.changelog_file = config['project'].get('changelog_file')
         version = self.file_bytes(self.version_file).decode().strip() if self.version_file else config['project']['version']
-        super().__init__(role,version,role_config.get('release_versions',False))
+        self.working_version = version
+        if version.endswith('.dev0') and 'development_base' in config['project']:
+            version = config['project']['development_base']
+        super().__init__(role,version,role_config.get('release_versions') is True)
         self.schemas = config.get('schemas',{})
         self.artifacts = config.get('artifacts',{})
         self.goals = config.get('goals',{})
@@ -97,13 +100,16 @@ class ProjectContext(BaseContext):
         return raw
 
     def project_state(self):
-        current=self.file_bytes(self.version_file).decode().strip() if self.version_file else self.base_version
-        if current!=self.base_version or hashlib.sha256(self.manifest.read_bytes()).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
+        current=self.file_bytes(self.version_file).decode().strip() if self.version_file else self.working_version
+        if current!=self.working_version or hashlib.sha256(self.manifest.read_bytes()).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
         out={'project':self.project,'version':current,'role':self.role,'manifest_sha256':self.config_sha256}
         if 'branch_prepare' in self.tools:
+            out['recorded_version'] = self.base_version
+            out['release_base'] = release_base(self.base_version)
             out['version_gate'] = ('RELEASE_DISABLED' if not self.release_enabled else
-                                   'PLAN_REQUIRED' if re.fullmatch(VERSION_PATTERN, current) else
-                                   'FOUR_PART_BASELINE_REQUIRED')
+                                   'PLAN_BOUND' if self.goal and self.goal.release_tree else
+                                   'PLAN_REQUIRED' if re.fullmatch(VERSION_PATTERN, out['release_base']) else
+                                   'INVALID_RELEASE_BASE')
         if self.changelog_file:
             out['changelog_sha256']=hashlib.sha256(self.file_bytes(self.changelog_file)).hexdigest()
         return out
@@ -132,7 +138,18 @@ class ProjectContext(BaseContext):
             git = Repository(self.root).inspect(commitment_id, self.goal_graph[commitment_id])
         except (OSError, ValueError):
             git = None
-        return {'gates':self.gates(commitment_id),'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+        gates = self.gates(commitment_id)
+        if 'release_major' in g and self.release_enabled:
+            prefix, minor = next_milestone(self.base_version, g['release_major'])
+            gates['planned'] = {'goal_version':prefix+'.0', 'next_milestone':f'{prefix}.{minor}',
+                                'disposition':'PENDING_OR_HELD' if gates['blockers'] else 'PLAN_ONLY'}
+            base = g.get('release_base_commit')
+            if git and git['goal_commit'] and base and re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', base):
+                try:
+                    gates['candidate'] = self.changes(Repository(self.root),base,git['goal_commit'])
+                except (ValueError, OSError):
+                    gates['candidate'] = None
+        return {'gates':gates,'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
 
     def local_checks(self, key):
         """Match declared Loom receipts only against role-visible artifact bytes."""
@@ -145,6 +162,8 @@ class ProjectContext(BaseContext):
             try:
                 rows = json.loads(self.file_bytes(self.artifacts[artifact]['file']))
                 row, = [r for r in rows if r['id'] == check and key in r['goals']]
+                if not isinstance(row['goals'], list):
+                    continue
                 inputs = row['inputs']
                 if (isinstance(inputs, dict) and inputs and inputs.keys() <= allowed
                         and row['verification_log'].strip()
@@ -152,7 +171,7 @@ class ProjectContext(BaseContext):
                         and all(hashlib.sha256(self.file_bytes(path)).hexdigest() == sha
                                 for path, sha in inputs.items())):
                     results[check] = 'HASHES_MATCH'
-            except (OSError, TypeError, AttributeError, ValueError, KeyError):
+            except (OSError, TypeError, AttributeError, ValueError, KeyError, RecursionError):
                 pass
         return results
 
@@ -184,6 +203,14 @@ class ProjectContext(BaseContext):
         if (not goal.release_tree or len(actions) != 1 or key not in self.visible_goals
                 or actions[0]['arguments']['commitment_id'] != key):
             raise ValueError('Require a release plan and one branch checkpoint for the exact visible goal')
+        declaration = self.goals[key]
+        if ('release_major' in declaration and declaration['release_major'] != goal.contract['release']['major']
+                or 'release_base_commit' in declaration
+                and declaration['release_base_commit'] != actions[0]['arguments']['base_commit']):
+            raise ValueError('Release plan differs from declared goal or base commit')
+        if (self.working_version != self.base_version and
+                self.working_version != goal.release_tree['milestones'][0]['version']+'.dev0'):
+            raise ValueError('Development version differs from next milestone')
         first = goal.release_tree['milestones'][0]['requirements']
         if (not set(actions[0]['checks']) <= set(first)
                 or not any(goal.requirements[k]['mode'] == 'operator_review' for k in first)):
@@ -203,12 +230,22 @@ class ProjectContext(BaseContext):
         if missing:
             raise ValueError('Missing ordered acceptance checkpoints: ' + ', '.join(sorted(missing)))
 
+    def changes(self, repo, base, tip):
+        repo.git('merge-base', '--is-ancestor', base, tip)
+        paths = repo.git('diff', '--no-ext-diff', '--no-textconv', '--no-renames',
+                         '--name-only', '-z', base, tip, '--')
+        changed = paths.rstrip('\0').split('\0') if paths else []
+        allowed = {self.artifacts[k]['file'] for k in self.visible_artifacts}
+        visible = [path for path in changed if path in allowed]
+        return dict(base_commit=base, candidate_commit=tip, changed_paths=visible,
+                    changed_count=len(changed), changed_paths_sha256=digest(changed))
+
     def release_evidence(self, goal):
         if 'branch_prepare' not in self.tools:
             return None
         key = goal.contract['goal']
         gates = self.gates(key)
-        evidence = {'gates': gates, 'blockers': list(gates['blockers'])}
+        evidence = {'manifest_sha256': self.config_sha256, 'gates': gates, 'blockers': list(gates['blockers'])}
         branch = next((k for k,s in goal.nodes.items() if s['tool']=='branch_prepare'), None)
         receipt = goal.observations.get(branch)
         if not receipt or goal.steps[branch]['status'] != 'PASS':
@@ -223,12 +260,12 @@ class ProjectContext(BaseContext):
             if (state['current_branch'] != state['goal_branch']
                     or state['commit'] != receipt['goal_commit']):
                 raise ValueError('Candidate differs from observed branch')
-            paths = repo.git('diff', '--no-ext-diff', '--no-textconv', '--no-renames',
-                             '--name-only', '-z', receipt['base_commit'], state['commit'], '--')
-            if not paths:
+            changes = self.changes(repo, receipt['base_commit'], state['commit'])
+            evidence.update(changes)
+            if not changes['changed_count']:
                 evidence['blockers'].append('No candidate changes')
-            else:
-                evidence['changed_paths'] = paths.rstrip('\0').split('\0')
+            elif len(changes['changed_paths']) != changes['changed_count']:
+                evidence['blockers'].append('Candidate changes outside review scope')
         except (OSError, ValueError):
             evidence['blockers'].append('Recheck clean candidate, base and dependency refs')
         return evidence
@@ -241,10 +278,23 @@ class ProjectContext(BaseContext):
         gates = self.gates(commitment_id)
         if gates['blockers']:
             raise ValueError('Unresolved gates: ' + ', '.join(gates['blockers']))
-        receipt = Repository(self.root).prepare(commitment_id, self.goal_graph[commitment_id], **binding)
-        return {**receipt, 'base_version':self.base_version,
+        repo = Repository(self.root)
+        self.verify_base(repo, binding['base_commit'])
+        receipt = repo.prepare(commitment_id, self.goal_graph[commitment_id], **binding)
+        return {**receipt, 'recorded_version':self.base_version, 'base_version':release_base(self.base_version),
                 'next_milestone':self.goal.release_tree['milestones'][0]['version'],
                 'contract_sha256':self.goal.sha, 'gates':gates}
+
+    def verify_base(self, repo, base):
+        if not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', base):
+            raise ValueError('Expected full Git base commit')
+        # Read only the same project files already authorized at startup.
+        parent = tomllib.loads(repo.blob(base, self.manifest.name))['project']
+        if parent['name'] != self.project or parent.get('version_file') != self.version_file:
+            raise ValueError('Base project identity changed')
+        version = repo.blob(base, self.version_file).strip() if self.version_file else parent['version']
+        if version != self.base_version:
+            raise ValueError('Release baseline differs from Git base')
 
     def artifact_read(self,artifact,start=1,count=100):
         if artifact not in self.visible_artifacts: raise ValueError('Artifact outside role or unknown')
@@ -304,7 +354,7 @@ class ProjectContext(BaseContext):
         return checks
 
     def role_context(self):
-        return {**super().role_context(),'project':self.project,'version':self.base_version,'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
+        return {**super().role_context(),'project':self.project,'version':self.working_version,'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
 
     def project_resources(self):
         rows=[{'uri':'goaltree://project/'+n,'name':n,'mimeType':'application/json'} for n in (('state','roadmap','terrain') if self.terrain.paths else ('state','roadmap'))]

@@ -1,0 +1,98 @@
+"""Operator-only local milestone advancement. Never registered as an MCP tool."""
+import argparse
+import json
+import re
+import tempfile
+from pathlib import Path
+
+from .core import digest, encode
+from .project import ProjectContext, read_contract
+from .revision import Repository
+from .versioning import goal_release_snapshot
+
+
+def review(project, contract, snapshot, reasons, package=False):
+    ctx = ProjectContext(project, contract['role'], contract)
+    status = snapshot['status']
+    if ('branch_prepare' not in ctx.tools or not ctx.goal.release_tree
+            or status['contract_sha256'] != ctx.goal.sha
+            or goal_release_snapshot(ctx.base_version, contract, status) != snapshot):
+        raise ValueError('Contract or snapshot mismatch')
+    milestone = snapshot['tree']['milestones'][0]
+    if milestone['disposition'] != 'REVIEW_REQUIRED':
+        raise ValueError('Next milestone is pending or held')
+    evidence = status['release_evidence']
+    if evidence['blockers'] or evidence['manifest_sha256'] != ctx.config_sha256:
+        raise ValueError('Unresolved gates or changed project')
+    plan = ctx.goal.plans.get(status['selected'])
+    if not plan or digest(plan) != status['selected_route_sha256']:
+        raise ValueError('Review requires the exact route in the approved contract')
+    step, = [s for s in plan['steps'] if s['tool'] == 'branch_prepare']
+    receipt = evidence['branch']
+    key = contract['goal']
+    repo = Repository(ctx.root)
+    args = dict(step['arguments'])
+    args.pop('commitment_id')
+    ctx.verify_base(repo, args['base_commit'])
+    state = repo.verify(key, ctx.goal_graph[key], **args)
+    if (state['current_branch'] != state['goal_branch'] or state['commit'] != receipt['goal_commit']
+            or receipt['base_commit'] != args['base_commit'] or receipt['contract_sha256'] != ctx.goal.sha
+            or receipt['next_milestone'] != milestone['version']
+            or digest(receipt) != status['steps'][step['id']]['observation_sha256']
+            or ctx.gates(key) != evidence['gates'] or evidence['gates']['blockers']):
+        raise ValueError('Candidate or gate evidence changed')
+    changes = ctx.changes(repo, args['base_commit'], state['commit'])
+    if (not changes['changed_count'] or changes['changed_count'] != len(changes['changed_paths'])
+            or any(evidence[k] != v for k,v in changes.items())
+            or not isinstance(reasons, dict) or set(reasons) != set(changes['changed_paths'])
+            or any(not isinstance(v,str) or not v.strip() or len(v.splitlines()) != 1 for v in reasons.values())):
+        raise ValueError('Require exact candidate changes and a reason per path')
+    if ctx.version_file != 'VERSION' or ctx.changelog_file != 'CHANGELOG.md':
+        raise ValueError('Use the consumer publisher for other metadata layouts')
+    old = ctx.file_bytes('CHANGELOG.md')
+    new = milestone['version']
+    if (repo.blob(args['base_commit'], 'CHANGELOG.md') != old.decode().rstrip('\n')
+            or not old.startswith(f'# [{ctx.base_version}]'.encode())
+            or f'# [{new}]'.encode() in old):
+        raise ValueError('Retain the original baseline changelog')
+    title = ' '.join(milestone['title'].split())
+    record = dict(goal=key, snapshot_sha256=snapshot['snapshot_sha256'], changes=changes,
+                  reasons=reasons, tree=snapshot['tree'])
+    entry = f'# [{new}] — {title}\n\nLocal operator review recorded.\n\n    {encode(record)}\n\n'
+    updates = {'VERSION': (new+'\n').encode(), 'CHANGELOG.md':entry.encode()+old}
+    if package:
+        for path, field in [('pyproject.toml','version'), ('goaltree_mcp/__init__.py','__version__')]:
+            raw = ctx.file_bytes(path).decode()
+            updated, count = re.subn(f'^{field} = "{re.escape(ctx.working_version)}"$',
+                                     f'{field} = "{new}"', raw, flags=re.M)
+            if count != 1:
+                raise ValueError('Package version mismatch')
+            updates[path] = updated.encode()
+    return ctx.root, record, updates
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('project','contract','snapshot','reasons'):
+        parser.add_argument(name, type=Path)
+    parser.add_argument('--approve-review', metavar='SNAPSHOT_SHA256')
+    parser.add_argument('--goaltree-package', action='store_true')
+    args = parser.parse_args()
+    root, record, updates = review(args.project, read_contract(args.contract),
+                                   json.loads(args.snapshot.read_bytes()),
+                                   json.loads(args.reasons.read_bytes()), args.goaltree_package)
+    print(encode(dict(record=record, metadata=list(updates))))
+    if args.approve_review is None:
+        return
+    if args.approve_review != record['snapshot_sha256']:
+        raise ValueError('Approval must identify this exact reviewed snapshot')
+    # Stage on the same filesystem. Only replace fixed, validated local files.
+    with tempfile.TemporaryDirectory(dir=root) as staging:
+        for name, data in updates.items():
+            (Path(staging)/Path(name).name).write_bytes(data)
+        for name in updates:
+            (Path(staging)/Path(name).name).replace(root/name)
+
+
+if __name__ == '__main__':
+    main()

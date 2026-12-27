@@ -1,4 +1,4 @@
-# GoalTree MCP — 0.2.0 development candidate
+# GoalTree MCP — development branch
 
 Original project by [sustilliano](https://github.com/sustilliano).
 
@@ -16,7 +16,9 @@ Use `roadmap_start` first. It returns the actual version/changelog identity, rol
 
 `goaltree_mcp.core.BaseContext` is the adapter boundary. A trusted local Python adapter registers concrete tools with `add(name, description, input_schema, callable)`, sets `read_only_tools`, `managed_tools`, `async_tools`, and `dependency_tools`, and calls `bind_goal(approved_contract)`. It may override `dependencies_for`, `dependency_check`, `qualify_checks`, `job_result`, `job_status`, `project_resources`, `project_read` and `role_context`. Call `serve(context)` for stdio transport. The generic engine owns goal execution, dependency expansion, route comparison and recovery. Application-specific operations, credentials and permission enforcement remain in the consumer. No executable Python or shell commands are loaded from a project manifest.
 
-Release version planning is optional: roles that opt into `release_versions = true` can use the existing four-component goal/subgoal mapping. The engine exports a reviewed milestone snapshot; the consumer's own release tooling handles publication and changelog writing. Other version policies can be integrated later; the default consumer does not require a four-part version.
+Read-only consumers may omit release planning. Branch preparation requires
+`prepare_branches = true` and `release_versions = true` in the operator role.
+The engine exports a snapshot for independent review. Publication stays outside MCP.
 
 ## Boundaries
 
@@ -40,7 +42,7 @@ Scope limits: 48 source artifacts, 256 KiB per source, 2 MiB total; conversation
 
 Use a trusted local Git worktree with the manifest at its root. Git must be installed
 and the repository configuration and filters must be trusted. Run the stdio command
-above with the consumer manifest. Set `prepare_branches = true` only in the
+above with the consumer manifest. Set both permissions above only in the
 authorized role table. Other roles can inspect their visible goals. Missing Git,
 invalid refs or a manifest outside a worktree root yield `git: null` on discovery.
 
@@ -50,10 +52,15 @@ invalid refs or a manifest outside a worktree root yield `git: null` on discover
    means no local ref and must be explicitly approved as null. Present tips must
    be ancestors of the base. Neither observation establishes goal acceptance.
 2. In the approved goal JSON set `goal` to that ID. Use a `branch_prepare`
-   step with arguments `commitment_id`, `worktree`, `base_branch`, `base_commit`,
+   step after an ordered `commitment_context` acceptance step for each transitive
+   prerequisite. Use `mode = "acceptance"` and check `/status` for `CLOSED`.
+   Context reads and `allow_subgoals` cannot substitute for these steps.
+   The branch step takes arguments `commitment_id`, `worktree`, `base_branch`, `base_commit`,
    and `dependencies`, copying the last four from `git.worktree`, `git.current_branch`,
    `git.commit`, and `git.dependencies`. Check `/goal_branch` for equality with
-   `goal/<ID>` and retain operator review for implementation. See
+   `goal/<ID>`. Supply the `release` tree with the normalized base and consecutive
+   milestones. Assign each requirement once and include both the branch check
+   and an `operator_review` requirement in the first milestone. See
    [the runnable contract](tests/test_revision.py) for a complete example.
 3. Save the contract outside the checkout. Relaunch with `--goal-file PATH`,
    call `goal_select` then `goal_step` for that checkpoint. Inspect
@@ -67,3 +74,48 @@ while those files survive. Reopen the same contract and inspect `roadmap_start`
 before explicitly selecting again. Selection, action history and review state
 are session-local. A moved base or changed dependency requires fresh approval.
 No remote operations, checkout, merge or roadmap edits are performed by this tool.
+
+## Version and local gates
+
+For this branch the recorded parent is `0.2.0`. A three-part baseline maps to
+subgoal zero (`0.2.0.0`) for calculation only. The revision goal declares
+`release_major = 1`, so the next goal starts at minor zero, `0.2.1.0`.
+The development build uses the PEP 440 suffix `.dev0` and reads its recorded
+parent from `project.development_base`. A four-part release retains its actual
+minor. Continuing the same goal advances that minor by one.
+
+Inspect `roadmap_start` for working and recorded versions, Git identity, ordered
+blockers and planned version. When `release_base_commit` is declared, the plan
+also shows committed changes against that ancestor. Dirty files are excluded
+and block review. Only role-visible artifact paths are listed.
+
+To bind an existing Loom receipt, a goal can declare
+`loom_checks = { replay = "receipt_artifact" }`. This maps the check ID to a
+role-visible JSON artifact containing an array of records with `id`, `goals`,
+`inputs` (exact artifact filenames to SHA-256), `verification_log` and
+`log_sha256`. Missing, ambiguous, stale or inaccessible records hold the gate.
+A hash match establishes consistency only. The operator still reviews the test
+and candidate independently. See [the stdio example](tests/test_revision.py).
+
+## Review one milestone locally
+
+Reopen the approved contract on the clean goal branch and run its checkpoints
+against the actual candidate. Inspect `goal_release`. A new ref alone has no
+candidate changes. The next milestone must reach `REVIEW_REQUIRED`. Save the
+snapshot outside the checkout. Compare its commit and diff with Git, inspect
+the tests, then supply a JSON object mapping every changed path to a single-line
+reason. A derived route must be recorded in the approved contract and rerun
+before local advancement.
+
+For projects using root `VERSION` and `CHANGELOG.md` files, preview with
+
+```sh
+python -m goaltree_mcp.review project.toml ../contract.json ../snapshot.json ../reasons.json
+```
+
+For GoalTree itself include `--goaltree-package` to synchronize the package
+metadata too. Only the reviewing operator should repeat the command with
+`--approve-review <snapshot_sha256>` after independent acceptance. The digest
+binds the reviewed snapshot and provides no authentication. This updates local
+metadata only. Inspect the diff before committing. Each file is replaced
+separately. No Git merge, release upload or automatic goal closure occurs.

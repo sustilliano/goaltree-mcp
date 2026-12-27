@@ -29,6 +29,12 @@ class Repository:
             raise ValueError('Git verification or ref operation failed')
         return result.stdout.decode().rstrip('\n')
 
+    def blob(self, commit, path):
+        obj = commit + ':' + path
+        if int(self.git('cat-file', '-s', obj)) > 512 * 1024:
+            raise ValueError('Baseline file exceeds read budget')
+        return self.git('cat-file', 'blob', obj)
+
     def tip(self, branch):
         ref = 'refs/heads/' + branch
         self.git('check-ref-format', ref)

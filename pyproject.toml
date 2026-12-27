@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "goaltree-mcp"
-version = "0.2.0"
+version = "0.2.1.0.dev0"
 description = "Role-scoped model context and adaptive goal navigation for development projects"
 readme = "README.md"
 requires-python = ">=3.11"
