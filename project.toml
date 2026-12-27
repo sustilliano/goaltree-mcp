@@ -102,5 +102,5 @@ observe_artifacts = ["observer", "project", "core", "review", "observer_test", "
 branch_version = "0.2.2.0"
 branch_base_commit = "3a12ea04470e9115aceb0680a5b02217d2f05d19"
 description = "Adapt PlaneKey VSE Env-Observer and its original scanner for read-only workspace hashes, environment identity and evidence receipts. Apply GoalTree role, prerequisite, branch, version and review gates. No live Bridge calls or automatic acceptance."
-status = "OPEN"
+status = "CLOSED"
 requires = ["revision"]
