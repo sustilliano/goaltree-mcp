@@ -49,7 +49,7 @@ class Repository:
                     goal_branch=branch, goal_commit=self.tip(branch),
                     dependencies={k: self.tip('goal/' + k) for k in requires})
 
-    def prepare(self, goal, requires, worktree, base_branch, base_commit, dependencies):
+    def verify(self, goal, requires, worktree, base_branch, base_commit, dependencies):
         state = self.inspect(goal, requires)
         branch = state['goal_branch']
         tip = state['goal_commit']
@@ -66,7 +66,12 @@ class Repository:
                 self.git('merge-base', '--is-ancestor', commit, base_commit)
         if tip:
             self.git('merge-base', '--is-ancestor', base_commit, tip)
-        else:
+        return state
+
+    def prepare(self, goal, requires, worktree, base_branch, base_commit, dependencies):
+        state = self.verify(goal, requires, worktree, base_branch, base_commit, dependencies)
+        branch, tip = state['goal_branch'], state['goal_commit']
+        if not tip:
             # Git validates ref names above. Only observed full object IDs enter the transaction.
             commands = [f'verify refs/heads/{base_branch} {base_commit}']
             for key, oid in dependencies.items():

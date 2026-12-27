@@ -5,6 +5,7 @@ changelog_file = "CHANGELOG.md"
 
 [roles.maintainer]
 prepare_branches = true
+release_versions = true
 schemas = ["context", "goal"]
 artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision"]
 goals = ["separation", "standalone", "terrain", "revision"]

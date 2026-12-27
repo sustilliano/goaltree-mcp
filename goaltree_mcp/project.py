@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import re
+from .versioning import VERSION_PATTERN
 import tomllib
 from jsonschema import Draft202012Validator
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
@@ -76,6 +78,7 @@ class ProjectContext(BaseContext):
             self.add('rgano_process_conversation','Compare code blocks from an explicitly allowed historical JSON conversation against current role-scoped source.',obj({'artifact':STR},('artifact',)),self.process_conversation)
         self.read_only_tools=set(self.tools)-{'schema_ingest'}
         if role_config.get('prepare_branches') is True:
+            self.checkpoint_only.add('branch_prepare')
             fields = dict(commitment_id={'enum': sorted(self.visible_goals)}, worktree=STR,
                           base_branch=STR, base_commit=STR, dependencies={'type':'object'})
             self.add('branch_prepare', 'Checkpoint only. Create or verify the exact local goal ref without checkout.',
@@ -97,6 +100,10 @@ class ProjectContext(BaseContext):
         current=self.file_bytes(self.version_file).decode().strip() if self.version_file else self.base_version
         if current!=self.base_version or hashlib.sha256(self.manifest.read_bytes()).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
         out={'project':self.project,'version':current,'role':self.role,'manifest_sha256':self.config_sha256}
+        if 'branch_prepare' in self.tools:
+            out['version_gate'] = ('RELEASE_DISABLED' if not self.release_enabled else
+                                   'PLAN_REQUIRED' if re.fullmatch(VERSION_PATTERN, current) else
+                                   'FOUR_PART_BASELINE_REQUIRED')
         if self.changelog_file:
             out['changelog_sha256']=hashlib.sha256(self.file_bytes(self.changelog_file)).hexdigest()
         return out
@@ -125,13 +132,119 @@ class ProjectContext(BaseContext):
             git = Repository(self.root).inspect(commitment_id, self.goal_graph[commitment_id])
         except (OSError, ValueError):
             git = None
-        return {'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+        return {'gates':self.gates(commitment_id),'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+
+    def local_checks(self, key):
+        """Match declared Loom receipts only against role-visible artifact bytes."""
+        allowed = {self.artifacts[k]['file'] for k in self.visible_artifacts}
+        results = {}
+        for check, artifact in self.goals[key].get('loom_checks', {}).items():
+            results[check] = 'RECHECK_REQUIRED'
+            if artifact not in self.visible_artifacts:
+                continue
+            try:
+                rows = json.loads(self.file_bytes(self.artifacts[artifact]['file']))
+                row, = [r for r in rows if r['id'] == check and key in r['goals']]
+                inputs = row['inputs']
+                if (isinstance(inputs, dict) and inputs and inputs.keys() <= allowed
+                        and row['verification_log'].strip()
+                        and hashlib.sha256(row['verification_log'].encode()).hexdigest() == row['log_sha256']
+                        and all(hashlib.sha256(self.file_bytes(path)).hexdigest() == sha
+                                for path, sha in inputs.items())):
+                    results[check] = 'HASHES_MATCH'
+            except (OSError, TypeError, AttributeError, ValueError, KeyError):
+                pass
+        return results
+
+    def gates(self, key):
+        required = self.prerequisite_order(key)
+        statuses = {k:self.goals[k].get('status','OPEN') for k in required}
+        local = {k:self.local_checks(k) for k in [*required,key]}
+        blockers = [k for k in required if statuses[k] != 'CLOSED']
+        blockers.extend(k+'/'+check for k,rows in local.items() for check,state in rows.items()
+                        if state != 'HASHES_MATCH')
+        return {'order':required, 'prerequisites':statuses, 'local_checks':local,
+                'blockers':blockers, 'basis':'Recorded status and receipt integrity only. Independent review required.'}
+
+    def prerequisite_order(self, key):
+        needed = {key}
+        order = dependency_order(self.goal_graph)
+        for node in reversed(order):
+            if node in needed:
+                needed.update(self.goal_graph[node])
+        return [node for node in order if node in needed and node != key]
+
+    def validate_route(self, goal, steps, order):
+        if 'branch_prepare' not in self.tools:
+            return
+        actions = [s for s in steps.values() if s['tool'] == 'branch_prepare']
+        if not actions and not goal.release_tree:
+            return
+        key = goal.contract['goal']
+        if (not goal.release_tree or len(actions) != 1 or key not in self.visible_goals
+                or actions[0]['arguments']['commitment_id'] != key):
+            raise ValueError('Require a release plan and one branch checkpoint for the exact visible goal')
+        first = goal.release_tree['milestones'][0]['requirements']
+        if (not set(actions[0]['checks']) <= set(first)
+                or not any(goal.requirements[k]['mode'] == 'operator_review' for k in first)):
+            raise ValueError('Next milestone requires branch checks and independent review')
+        # Every alternative and hybrid must preserve ordered acceptance, even
+        # when optional discovery of additional context is disabled.
+        accepted = {}
+        for node in order:
+            step = steps[node]
+            prior = set().union(*(accepted[d] for d in step['after']))
+            accepted[node] = prior
+            if step['tool'] == 'commitment_context' and step['arguments'].get('mode') == 'acceptance':
+                target = step['arguments']['commitment_id']
+                if target in self.visible_goals and set(self.goal_graph[target]) <= prior:
+                    prior.add(target)
+        missing = set(self.prerequisite_order(key)) - accepted[actions[0]['id']]
+        if missing:
+            raise ValueError('Missing ordered acceptance checkpoints: ' + ', '.join(sorted(missing)))
+
+    def release_evidence(self, goal):
+        if 'branch_prepare' not in self.tools:
+            return None
+        key = goal.contract['goal']
+        gates = self.gates(key)
+        evidence = {'gates': gates, 'blockers': list(gates['blockers'])}
+        branch = next((k for k,s in goal.nodes.items() if s['tool']=='branch_prepare'), None)
+        receipt = goal.observations.get(branch)
+        if not receipt or goal.steps[branch]['status'] != 'PASS':
+            evidence['blockers'].append('Branch checkpoint pending')
+            return evidence
+        self.project_state()
+        evidence['branch'] = receipt
+        try:
+            repo = Repository(self.root)
+            bound = goal.nodes[branch]['arguments']
+            state = repo.verify(key, self.goal_graph[key], **{k:v for k,v in bound.items() if k!='commitment_id'})
+            if (state['current_branch'] != state['goal_branch']
+                    or state['commit'] != receipt['goal_commit']):
+                raise ValueError('Candidate differs from observed branch')
+            paths = repo.git('diff', '--no-ext-diff', '--no-textconv', '--no-renames',
+                             '--name-only', '-z', receipt['base_commit'], state['commit'], '--')
+            if not paths:
+                evidence['blockers'].append('No candidate changes')
+            else:
+                evidence['changed_paths'] = paths.rstrip('\0').split('\0')
+        except (OSError, ValueError):
+            evidence['blockers'].append('Recheck clean candidate, base and dependency refs')
+        return evidence
 
     def prepare_branch(self, commitment_id, **binding):
-        if not self.goal or self.goal.contract['goal'] != commitment_id or commitment_id not in self.visible_goals:
-            raise ValueError('Requires an approved contract named for this exact goal')
+        if (not self.goal or not self.goal.release_tree or self.goal.contract['goal'] != commitment_id
+                or commitment_id not in self.visible_goals):
+            raise ValueError('Requires an approved versioned contract for this exact goal')
         self.project_state()
-        return Repository(self.root).prepare(commitment_id, self.goal_graph[commitment_id], **binding)
+        gates = self.gates(commitment_id)
+        if gates['blockers']:
+            raise ValueError('Unresolved gates: ' + ', '.join(gates['blockers']))
+        receipt = Repository(self.root).prepare(commitment_id, self.goal_graph[commitment_id], **binding)
+        return {**receipt, 'base_version':self.base_version,
+                'next_milestone':self.goal.release_tree['milestones'][0]['version'],
+                'contract_sha256':self.goal.sha, 'gates':gates}
 
     def artifact_read(self,artifact,start=1,count=100):
         if artifact not in self.visible_artifacts: raise ValueError('Artifact outside role or unknown')
@@ -160,7 +273,17 @@ class ProjectContext(BaseContext):
         if tool=='commitment_context':
             p=step['arguments']['commitment_id']; mode=step['arguments'].get('mode','context'); expected=self.commitment(p,mode)
             if result!=expected: raise ValueError('Roadmap identity changed')
-            return [(d,{'commitment_id':d,'mode':mode}) for d in expected['requires']]
+            # An explicit predecessor already executed under this contract.
+            # Do not dispatch it again as an optional discovered checkpoint.
+            prior = set(step['after'])
+            for node in reversed(dependency_order(goal.graph())):
+                if node in prior:
+                    prior.update(goal.nodes[node]['after'])
+            completed = [goal.nodes[node]['arguments'] for node in prior
+                         if goal.nodes[node]['tool']=='commitment_context'
+                         and goal.steps[node]['status']=='PASS']
+            return [(d,{'commitment_id':d,'mode':mode}) for d in expected['requires']
+                    if {'commitment_id':d,'mode':mode} not in completed]
         return None
 
     def dependency_check(self,step,result):
@@ -171,13 +294,13 @@ class ProjectContext(BaseContext):
             return {'state':'PASS' if ok else 'UNKNOWN','basis':'Source dependency context retrieved; no functionality claimed'}
         if step['tool']=='schema_context': return {'state':'PASS' if result==self.profile(step['arguments']['profile']) else 'FAIL','basis':'Schema context retrieved'}
         mode=step['arguments'].get('mode','context'); status=result['status']
-        return {'state':'PASS' if mode=='context' or status=='CLOSED' else 'UNKNOWN','recorded_status':status,'basis':'Recorded roadmap only'}
+        return {'state':'PASS' if mode=='context' or (status=='CLOSED' and not result['gates']['blockers']) else 'UNKNOWN','recorded_status':status,'basis':'Recorded roadmap only'}
 
     def qualify_checks(self,step,result,checks):
         if step['tool']=='rgano_analyze_file' and result['source']['parse']=='python_syntax_error':
             return {k:{'state':'UNKNOWN','reason':'Python source could not be parsed'} for k in checks}
-        if step['tool']=='commitment_context' and step['arguments'].get('mode')=='acceptance' and result['status']!='CLOSED':
-            return {k:{'state':'UNKNOWN','recorded_status':result['status'],'reason':'Recorded goal not CLOSED'} for k in checks}
+        if step['tool']=='commitment_context' and step['arguments'].get('mode')=='acceptance' and (result['status']!='CLOSED' or result['gates']['blockers']):
+            return {k:{'state':'UNKNOWN','recorded_status':result['status'],'reason':'Goal or prerequisite gates unresolved','blockers':result['gates']['blockers']} for k in checks}
         return checks
 
     def role_context(self):
