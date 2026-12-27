@@ -63,8 +63,10 @@ invalid refs or a manifest outside a worktree root yield `git: null` on discover
 
 1. On the clean base branch call `commitment_context` with the exact roadmap
    `commitment_id`. Inspect `git` and independently confirm the base and dependency
-   tips. Each direct prerequisite maps to its local `goal/<ID>` tip. A null tip
-   means no local ref and must be explicitly approved as null. Present tips must
+   tips. For each branch, the local ref takes precedence. When absent, the
+   server reads the cached `refs/remotes/origin/` ref and reports the exact
+   ref name. This is a local observation only. A null tip requires explicit
+   approval as null. Present tips must
    be ancestors of the base. Neither observation establishes goal acceptance.
 2. In the approved goal JSON set `goal` to that ID. Use a `branch_prepare`
    step after an ordered `commitment_context` acceptance step for each transitive
@@ -134,3 +136,13 @@ metadata too. Only the reviewing operator should repeat the command with
 binds the reviewed snapshot and provides no authentication. This updates local
 metadata only. Inspect the diff before committing. Each file is replaced
 separately. No Git merge, release upload or automatic goal closure occurs.
+
+### Resume from a fresh clone
+
+Check out the existing goal branch, inspect `commitment_context.git` and
+compare the goal, base and dependency commits with the reviewed source.
+If only an origin tracking ref exists for the goal, preparation refuses to
+create a competing local branch. Git fetch and checkout remain external.
+A new checkout has a new worktree identity. Review and bind its exact
+arguments to a new local contract before selecting a route. Old approvals
+and checkpoint results never transfer automatically.

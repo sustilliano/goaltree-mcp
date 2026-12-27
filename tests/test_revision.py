@@ -200,6 +200,31 @@ requires = ["base"]
     assert log.startswith('# [1.0.0.1]') and log.endswith(old_log)
     print(receipt['base_commit'], resumed['goal_commit'], snapshot['tree']['milestones'][0], log.splitlines()[0])
 
+    # A phone or new host may have only origin tracking refs for dependencies.
+    for selected in ['main','goal/Ship']:
+        clone = Path(directory)/selected.replace('/','-')
+        subprocess.check_call(['git','clone','-q','--no-hardlinks','-b',selected,str(root),str(clone)])
+        manifest = clone/'project.toml'
+        with server() as call:
+            state = call('commitment_context', commitment_id='Ship')['git']
+            assert state['dependency_refs'] == {'base':'refs/remotes/origin/goal/base'}
+            assert state['dependencies'] == {'base':base}
+            assert state['goal_commit'] == resumed['goal_commit']
+            assert state['worktree'] != args['worktree']
+        args['worktree'] = state['worktree']
+        contract.write_text(json.dumps(proposal))
+        with server(approved=True) as call:
+            call('goal_select', alternative='local', reason='Check fetched goal')
+            for node in ['foundation','base']:
+                call('goal_step', step_id=node)
+            result = call('goal_step', step_id='prepare', denied=selected=='main')
+            if selected=='main':
+                assert not subprocess.check_output(['git','branch','--list','goal/Ship'],cwd=clone)
+            else:
+                assert not result['observation']['created']
+                assert result['observation']['base_ref']=='refs/remotes/origin/main'
+                assert call('goal_release')['tree']['milestones'][0]['disposition']=='REVIEW_REQUIRED'
+
 # A fresh consumer can pin a fork in its manifest and share the same base
 # across two branches. The MCP reads current tips even within one session.
 with tempfile.TemporaryDirectory() as directory:
