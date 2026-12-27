@@ -4,9 +4,10 @@ version_file = "VERSION"
 changelog_file = "CHANGELOG.md"
 
 [roles.maintainer]
+prepare_branches = true
 schemas = ["context", "goal"]
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano"]
-goals = ["separation", "standalone", "terrain"]
+artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision"]
+goals = ["separation", "standalone", "terrain", "revision"]
 
 [roles.reader]
 schemas = ["context"]
@@ -50,3 +51,12 @@ description = "Recover RGANO structural analysis as route-planning context."
 status = "PARTIAL"
 requires = ["standalone"]
 artifacts = ["core", "project", "rgano", "graph"]
+
+[artifacts.revision]
+file = "goaltree_mcp/revision.py"
+
+[goals.revision]
+description = "Bind a roadmap goal to a verified local Git base and prepare its own branch through an approved checkpoint."
+status = "PARTIAL"
+requires = ["standalone"]
+artifacts = ["project", "revision"]

@@ -9,6 +9,7 @@ import sys
 import tomllib
 from jsonschema import Draft202012Validator
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
+from .revision import Repository
 from .graph import dependency_order
 from .rgano import Terrain, SOURCE_SUFFIXES, conversation_context
 
@@ -74,6 +75,11 @@ class ProjectContext(BaseContext):
         if self.conversations:
             self.add('rgano_process_conversation','Compare code blocks from an explicitly allowed historical JSON conversation against current role-scoped source.',obj({'artifact':STR},('artifact',)),self.process_conversation)
         self.read_only_tools=set(self.tools)-{'schema_ingest'}
+        if role_config.get('prepare_branches') is True:
+            fields = dict(commitment_id={'enum': sorted(self.visible_goals)}, worktree=STR,
+                          base_branch=STR, base_commit=STR, dependencies={'type':'object'})
+            self.add('branch_prepare', 'Checkpoint only. Create or verify the exact local goal ref without checkout.',
+                     obj(fields, tuple(fields)), self.prepare_branch)
         self.managed_tools=set(self.tools)
         self.dependency_tools={'schema_context','commitment_context'} | ({'rgano_analyze_file'} if self.terrain.paths else set())
         self.bind_goal(contract)
@@ -115,7 +121,17 @@ class ProjectContext(BaseContext):
         self.project_state()
         if commitment_id not in self.visible_goals: raise ValueError('Goal outside role or unknown')
         g=self.goals[commitment_id]
-        return {'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+        try:
+            git = Repository(self.root).inspect(commitment_id, self.goal_graph[commitment_id])
+        except (OSError, ValueError):
+            git = None
+        return {'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+
+    def prepare_branch(self, commitment_id, **binding):
+        if not self.goal or self.goal.contract['goal'] != commitment_id or commitment_id not in self.visible_goals:
+            raise ValueError('Requires an approved contract named for this exact goal')
+        self.project_state()
+        return Repository(self.root).prepare(commitment_id, self.goal_graph[commitment_id], **binding)
 
     def artifact_read(self,artifact,start=1,count=100):
         if artifact not in self.visible_artifacts: raise ValueError('Artifact outside role or unknown')
