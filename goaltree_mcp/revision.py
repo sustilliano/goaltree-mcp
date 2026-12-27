@@ -30,8 +30,25 @@ class Repository:
             raise ValueError('Git verification or ref operation failed')
         return result.stdout.decode().rstrip('\n')
 
+    def blob(self, commit, path):
+        obj = commit + ':' + path
+        if int(self.git('cat-file', '-s', obj)) > 512 * 1024:
+            raise ValueError('Baseline file exceeds read budget')
+        return self.git('cat-file', 'blob', obj)
+
     def tip(self, branch):
-        ref = 'refs/heads/' + branch
+        return self.ref_tip('refs/heads/' + branch)
+
+    def resolve(self, branch):
+        # A clone usually has one local branch. Never fetch or inspect remote URLs.
+        for namespace in ('refs/heads/', 'refs/remotes/origin/'):
+            ref = namespace + branch
+            tip = self.ref_tip(ref)
+            if tip:
+                return ref, tip
+        return None, None
+
+    def ref_tip(self, ref):
         self.git('check-ref-format', ref)
         if self.git('symbolic-ref', '-q', ref, optional=True):
             raise ValueError('Symbolic branch refused')
@@ -55,19 +72,25 @@ class Repository:
         branch = 'goal/' + goal
         head = self.git('symbolic-ref', '-q', 'HEAD', optional=True)
         current = head.removeprefix('refs/heads/') if head else None
+        ref, tip = self.resolve(branch)
+        dependencies = {key: self.resolve('goal/' + key) for key in requires}
         return dict(worktree=self.identity, current_branch=current,
                     commit=self.git('rev-parse', '--verify', 'HEAD^{commit}'),
                     dirty=bool(self.git('status', '--porcelain=v1', '-z', '--untracked-files=normal',
                                         '--ignore-submodules=none')),
-                    goal_branch=branch, goal_commit=self.tip(branch),
-                    dependencies={k: self.tip('goal/' + k) for k in requires})
+                    goal_branch=branch, goal_ref=ref, goal_commit=tip,
+                    dependency_refs={k: pair[0] for k,pair in dependencies.items()},
+                    dependencies={k: pair[1] for k,pair in dependencies.items()})
 
-    def prepare(self, goal, requires, worktree, base_branch, base_commit, dependencies):
+    def verify(self, goal, requires, worktree, base_branch, base_commit, dependencies):
         state = self.inspect(goal, requires)
         branch = state['goal_branch']
         tip = state['goal_commit']
+        state['base_ref'], base_tip = self.resolve(base_branch)
+        if tip and state['goal_ref'] != 'refs/heads/' + branch:
+            raise ValueError('Existing origin goal branch. Check it out locally before reuse.')
         if (state['dirty'] or worktree != self.identity or branch == base_branch
-                or self.tip(base_branch) != base_commit or dependencies != state['dependencies']):
+                or not base_tip or base_tip != base_commit or dependencies != state['dependencies']):
             raise ValueError('Dirty worktree or stale branch binding')
         expected = {base_branch: base_commit}
         if tip:
@@ -79,16 +102,31 @@ class Repository:
                 self.git('merge-base', '--is-ancestor', commit, base_commit)
         if tip:
             self.git('merge-base', '--is-ancestor', base_commit, tip)
-        else:
+        return state
+
+    def prepare(self, goal, requires, worktree, base_branch, base_commit, dependencies):
+        state = self.verify(goal, requires, worktree, base_branch, base_commit, dependencies)
+        branch, tip = state['goal_branch'], state['goal_commit']
+        if not tip:
             # Git validates ref names above. Only observed full object IDs enter the transaction.
-            commands = [f'verify refs/heads/{base_branch} {base_commit}']
+            zero = '0' * len(base_commit)
+            expected = {'refs/remotes/origin/' + branch: zero}
+
+            def pin(name, ref, oid):
+                local = 'refs/heads/' + name
+                if ref != local:
+                    expected[local] = zero
+                expected[ref or 'refs/remotes/origin/' + name] = oid or zero
+
+            pin(base_branch, state['base_ref'], base_commit)
             for key, oid in dependencies.items():
-                commands.append(f"verify refs/heads/goal/{key} {oid or '0' * len(base_commit)}")
+                pin('goal/' + key, state['dependency_refs'][key], oid)
+            commands = [f'verify {ref} {oid}' for ref, oid in expected.items()]
             commands.append(f'create refs/heads/{branch} {base_commit}')
             self.git('update-ref', '--no-deref', '--stdin', transaction='\n'.join(commands) + '\n')
         if self.tip(branch) != (tip or base_commit):
             raise ValueError('Goal ref changed. Inspect before resuming.')
-        return {**state, 'goal_commit': tip or base_commit, 'created': not tip,
+        return {**state, 'goal_ref': 'refs/heads/' + branch, 'goal_commit': tip or base_commit, 'created': not tip,
                 'commitment_id': goal, 'base_branch': base_branch, 'base_commit': base_commit}
 
 def current_build(root, goals):

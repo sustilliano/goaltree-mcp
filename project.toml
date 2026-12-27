@@ -1,12 +1,14 @@
 [project]
+development_base = "0.2.0"
 name = "GoalTree MCP"
 version_file = "VERSION"
 changelog_file = "CHANGELOG.md"
 
 [roles.maintainer]
 prepare_branches = true
+release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision"]
+artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version"]
 goals = ["separation", "standalone", "terrain", "revision", "planekey-observer"]
 
 [roles.reader]
@@ -59,13 +61,31 @@ artifacts = ["core", "project", "rgano", "graph"]
 [artifacts.revision]
 file = "goaltree_mcp/revision.py"
 
+[artifacts.package]
+file = "pyproject.toml"
+[artifacts.init]
+file = "goaltree_mcp/__init__.py"
+[artifacts.version]
+file = "VERSION"
+[artifacts.manifest]
+file = "project.toml"
+[artifacts.readme]
+file = "README.md"
+[artifacts.ignore]
+file = ".gitignore"
+[artifacts.revision_test]
+file = "tests/test_revision.py"
+[artifacts.review]
+file = "goaltree_mcp/review.py"
+
 [goals.revision]
 branch_version = "0.2.1.0"
-branch_base_commit = "e76ef4573b78dc62de25b9a2198d41767f87e496"
+release_major = 1
+release_base_commit = "e76ef4573b78dc62de25b9a2198d41767f87e496"
 description = "Bind a roadmap goal to a verified local Git base and prepare its own branch through an approved checkpoint."
-status = "PARTIAL"
+status = "CLOSED"
 requires = ["standalone"]
-artifacts = ["project", "revision"]
+artifacts = ["project", "revision", "versioning", "core", "review"]
 
 [goals.planekey-observer]
 branch_version = "0.2.2.0"

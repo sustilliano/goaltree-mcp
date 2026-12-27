@@ -131,7 +131,7 @@ class Goal:
         self.contingencies={r['id']:r for r in contract.get('contingencies',[])}
         if len(self.contingencies)!=len(contract.get('contingencies',[])): raise ValueError('Duplicate contingency IDs')
         for r in self.contingencies.values():
-            if r['tool'] not in self.context.managed_tools or r['tool'] not in context.tools or r['tool'] in context.dependency_tools:
+            if r['tool'] in self.context.checkpoint_only or r['tool'] not in self.context.managed_tools or r['tool'] not in context.tools or r['tool'] in context.dependency_tools:
                 raise ValueError('Recovery needs a role-visible managed operation other than canonical dependency discovery')
             Draft202012Validator(context.tools[r['tool']][0]['inputSchema']).validate(r['arguments']); validate_rule(r['predicate'])
         self.events=[]; self.invalidated=[]
@@ -150,7 +150,9 @@ class Goal:
                 if check not in self.required or self.requirements[check]['tool']!=s['tool']: raise ValueError('Requirement must match its actual tool')
                 mapped.append(check)
         if len(mapped)!=len(set(mapped)) or set(mapped)!=self.required: raise ValueError('Every alternative must cover each machine-checkable requirement exactly once')
-        return dependency_order({k:s['after'] for k,s in steps.items()})
+        order = dependency_order({k:s['after'] for k,s in steps.items()})
+        self.context.validate_route(self, steps, order)
+        return order
 
     @staticmethod
     def binding(step):
@@ -173,6 +175,11 @@ class Goal:
         if self.release_tree is None: raise ValueError('No operator-defined release tree')
         status=self.status()
         status['checkpoint_requirements']={k:v['checks'] for k,v in self.nodes.items()}
+        evidence = self.context.release_evidence(self)
+        if evidence is not None:
+            status['release_evidence'] = evidence
+            if evidence['blockers']:
+                status.update(state='HELD', hold_reason='Release evidence incomplete')
         return goal_release_snapshot(self.context.base_version,self.contract,status)
 
     def compare(self):
@@ -450,8 +457,11 @@ class BaseContext:
     def __init__(self, role, base_version, release_enabled=False):
         self.role=role; self.base_version=base_version; self.release_enabled=release_enabled
         self.external={}; self.tools={}; self.read_only_tools=set(); self.managed_tools=set(); self.async_tools=set(); self.dependency_tools=set()
+        self.checkpoint_only=set()
         self.goal=None
 
+    def validate_route(self, goal, steps, order): pass
+    def release_evidence(self, goal): return None
     def planning_context(self, plans): return None
     def dependencies_for(self, step, result, goal): return None
     def dependency_check(self, step, result): return {'state':'UNKNOWN','reason':'No project dependency evaluator'}
