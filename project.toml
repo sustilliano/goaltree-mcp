@@ -9,8 +9,8 @@ prepare_branches = true
 observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer"]
+artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action"]
 
 [roles.reader]
 schemas = ["context"]
@@ -104,3 +104,28 @@ branch_base_commit = "3a12ea04470e9115aceb0680a5b02217d2f05d19"
 description = "Adapt PlaneKey VSE Env-Observer and its original scanner for read-only workspace hashes, environment identity and evidence receipts. Apply GoalTree role, prerequisite, branch, version and review gates. No live Bridge calls or automatic acceptance."
 status = "CLOSED"
 requires = ["revision"]
+
+[roles.observer-ci]
+observe_workspace = true
+artifacts = ["core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version"]
+goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action"]
+
+[artifacts.action]
+file = "action.yml"
+[artifacts.workflow]
+file = ".github/workflows/observer.yml"
+[artifacts.client]
+file = "scripts/observe.py"
+[artifacts.action_test]
+file = "tests/test_action.py"
+
+[goals.observer-action]
+description = "Run scoped workspace observations on GitHub with configuration owned by each fork."
+status = "OPEN"
+requires = ["planekey-observer"]
+branch_version = "0.2.2.1"
+release_major = 2
+release_predecessor = "planekey-observer"
+release_base_commit = "0d5cd4c385ce8b75fc103235eafa1da8a79b9796"
+artifacts = ["observer", "client", "action_test"]
+observe_artifacts = ["action", "workflow", "client", "observer", "manifest", "action_test", "readme", "version"]

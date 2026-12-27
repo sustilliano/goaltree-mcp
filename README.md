@@ -1,4 +1,67 @@
-# GoalTree MCP — PlaneKey observer development branch
+# GoalTree workspace observer for GitHub Actions
+
+Run a read-only observation in your own fork. The public Action needs no
+PlaneKey account, private repository, server, deployment or secrets. It uses
+GitHub runner time and installs Python dependencies from PyPI. Check your
+fork's Actions settings and usage limits before enabling it.
+
+## Run in a fork
+
+1. Include `goal/observer-action` when forking. If GitHub offers to copy
+   only the default branch, clear that checkbox. Choose this branch as the
+   fork's default or bring the files into your fork's default branch for
+   the **Run workflow** button.
+2. Enable Actions in the fork. Under **Actions → Observe workspace → Run
+   workflow** leave inputs blank to try the included example. The job
+   summary shows the file count, workspace SHA-256 and observation receipt.
+3. Edit your own manifest to choose the files. In **Settings → Secrets and
+   variables → Actions → Variables** you can set `GOALTREE_MANIFEST`,
+   `GOALTREE_ROLE`, `GOALTREE_GOAL` and `GOALTREE_EXPECTED_HASH`. Run inputs
+   override these variables. Defaults are `project.toml`, `observer-ci`,
+   `observer-action` and no expected hash. Do not put secrets in inputs.
+4. To detect a change, review the first run and set the expected hash to its
+   workspace hash. Subsequent mismatches fail the job. The sample workflow
+   also runs on pushes changing the root manifest, workflow, action definition
+   or client. Edit its `paths` filter to include your own config and watched
+   files if you want automatic checks when those files change.
+
+For a small custom scope save this example as `my-observer.toml` at the root
+and set the manifest input to that name. Paths are relative to the manifest.
+
+```toml
+[project]
+name = "My fork"
+version = "1.0.0"
+
+[roles.observer-ci]
+observe_workspace = true
+goals = ["observer-action"]
+artifacts = ["docs"]
+
+[artifacts.docs]
+file = "README.md"
+
+[goals.observer-action]
+description = "Check the documentation"
+observe_artifacts = ["docs"]
+```
+
+## Reuse in another workflow
+
+After a trusted checkout, use `uses: ./` in this fork or reference
+`OWNER/REPOSITORY@FULL_COMMIT_SHA` from another repository. The Linux
+composite action in `action.yml` accepts `manifest`, `role`, `goal` and
+`expected-workspace-hash`. It returns `workspace-hash`, `observation-hash`
+and `files-scanned`. Give the job only `contents: read` and disable persisted
+checkout credentials. Run only trusted workflow and Action revisions.
+
+The client calls `commitment_context` and `workspace_observe` over stdio.
+Incomplete declared prerequisites or local checks fail the job. The built-in
+`goaltree` provider uses GoalTree's canonical digest of relative paths and
+content hashes. Its risk score is unassessed. Its receipts differ from the
+optional private PlaneKey scanner's receipts. Compare baselines from the same
+provider. The client outputs only digests and a count. It cannot approve
+goals, sign reports, deploy, submit to Bridge or commit changes.
 
 Original project by [sustilliano](https://github.com/sustilliano).
 
