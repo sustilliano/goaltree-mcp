@@ -56,6 +56,22 @@ class Repository:
             return None
         return self.git('show-ref', '--verify', '--hash', ref)
 
+    def freshness(self, branch, observed):
+        """Compare against the last fetch without contacting or mutating origin."""
+        if not isinstance(observed, str) or not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', observed):
+            raise ValueError('Expected a full observed commit')
+        ref = 'refs/heads/' + branch
+        local = self.ref_tip(ref)
+        cached = self.ref_tip('refs/remotes/origin/' + branch)
+        head = self.git('rev-parse', '--verify', 'HEAD^{commit}')
+        current = self.git('symbolic-ref', '-q', 'HEAD', optional=True)
+        if current != ref or head != observed or local != observed or (cached and cached != observed):
+            state = 'STALE'
+        else:
+            state = 'CURRENT_AT_FETCH' if cached else 'UNVERIFIED'
+        return dict(state=state, ref=ref, observed=observed, head=head, local=local,
+                    origin_at_fetch=cached)
+
     def build(self, version, base, tip):
         """Count each first-parent step once, including empty and merge commits."""
         if not isinstance(version, str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}', version):
