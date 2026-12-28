@@ -14,6 +14,7 @@ API = 'https://api.github.com'
 PAGE_SIZE = 100
 MAX_PAGES = 20
 MAX_REPOSITORIES = 500
+FAILED_CONCLUSIONS = ('failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure')
 SEVERITY_ORDER = {'critical': 5, 'high': 4, 'moderate': 3, 'medium': 3, 'low': 2, 'unknown': 1}
 
 
@@ -193,19 +194,18 @@ def _goal_links(repository, packages, goal_map, repository_scope=False, artifact
     if not entry:
         return {'state': 'unmapped', 'direct': [], 'downstream': [], 'source_url': None}
     goals = entry['goals']
-    direct = set()
     if repository_scope:
-        direct.update(goals)
-    else:
-        wanted = set(packages)
-        for goal_id, goal in goals.items():
-            if wanted.intersection(goal['dependency_packages']):
+        return dict(state='repository_only', direct=[], downstream=[], source_url=None)
+    direct = set()
+    wanted = set(packages)
+    for goal_id, goal in goals.items():
+        if wanted.intersection(goal['dependency_packages']):
+            direct.add(goal_id)
+        if artifact_path:
+            relative = artifact_path.strip('/')
+            if any(path.strip('/').startswith(relative.rstrip('/') + '/') or path.strip('/') == relative
+                   for path in goal['artifacts']):
                 direct.add(goal_id)
-            if artifact_path:
-                relative = artifact_path.strip('/')
-                if any(path.strip('/').startswith(relative.rstrip('/') + '/') or path.strip('/') == relative
-                       for path in goal['artifacts']):
-                    direct.add(goal_id)
     reverse = {goal: set() for goal in goals}
     for goal, definition in goals.items():
         for prerequisite in definition['requires']:
@@ -222,6 +222,7 @@ def _goal_links(repository, packages, goal_map, repository_scope=False, artifact
                 frontier.append(child)
     return {
         'state': 'linked' if direct else 'no_matching_goal',
+        'goal_source': 'local_manifest' if entry.get('local_manifest') else 'historical_unverified',
         'direct': sorted(direct),
         'downstream': sorted(downstream),
         'source_url': entry['source_url'] or None,
@@ -257,7 +258,7 @@ def _aggregate_ci(checks):
         return {'state': 'not_observed', 'checks': [], 'basis': 'No project checks were returned for this dependency-update PR.'}
     if any(row.get('status') != 'completed' for row in relevant):
         state = 'pending'
-    elif any(row.get('conclusion') in ('failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure') for row in relevant):
+    elif any(row.get('conclusion') in FAILED_CONCLUSIONS for row in relevant):
         state = 'failed'
     elif all(row.get('conclusion') == 'success' for row in relevant):
         state = 'passed'
@@ -277,15 +278,13 @@ def _aggregate_ci(checks):
 
 
 def _priority(kind, severity='unknown', fix_available=False, direct_count=0, downstream_count=0):
+    if kind in ('alerts_disabled', 'dependency_graph_unavailable', 'dependency_graph_partial', 'graph_refresh'):
+        return {'score': 0, 'band': 'info', 'factors': {'direct_goal_count': 0, 'downstream_goal_count': 0}}
     base = {
         'security_alert': 100 + SEVERITY_ORDER.get(severity, 1) * 10,
         'project_ci_failure': 85,
-        'alerts_disabled': 70,
         'project_ci_pending': 55,
         'dependency_update_pr': 40,
-        'dependency_graph_unavailable': 35,
-        'dependency_graph_partial': 32,
-        'graph_refresh': 0,
     }.get(kind, 10)
     score = base + (5 if fix_available else 0) + min(direct_count, 5) * 2 + min(downstream_count, 9)
     band = 'critical' if score >= 150 else 'high' if score >= 80 else 'medium' if score >= 45 else 'low' if score else 'info'
@@ -295,6 +294,78 @@ def _priority(kind, severity='unknown', fix_available=False, direct_count=0, dow
         'direct_goal_count': direct_count,
         'downstream_goal_count': downstream_count,
     }}
+
+
+def planning_input(result, repository, goals, manifest_sha, source_sha, *, captured_at=None):
+    """Rebuild links from local visible goals. Never import saved links, scores or gates."""
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository):
+        raise ValueError('Invalid goal repository')
+    rows = [r for r in result['repositories'] if r['repository'] == repository]
+    plan = dict(repository=repository, manifest_sha256=manifest_sha,
+                source_manifest_sha256=source_sha, captured_at=captured_at,
+                state='UNAVAILABLE', ranked=[], findings=[], coverage={}, graph_refreshes=0,
+                basis='Advisory snapshot only. Missing findings do not establish health or approval.')
+    if (len(rows) != 1 or repository.split('/')[0].casefold() != str(result.get('owner')).casefold()):
+        return plan
+    row = rows[0]
+    plan['coverage'] = {k: row.get(k, {}).get('state', 'unknown') for k in
+                        ('security_alerts', 'dependency_graph', 'project_ci')}
+    signals = [s for s in result['signals'] if s['repository'] == repository]
+    plan['graph_refreshes'] = len({s['id'] for s in signals if s['kind'] == 'graph_refresh'})
+    if not source_sha or source_sha != manifest_sha:
+        plan['state'] = 'STALE_GOAL_SOURCE'
+        return plan
+    plan['state'] = 'HISTORICAL' if captured_at else 'QUERY_SNAPSHOT'
+    mapping = {repository: dict(goals=goals, source_url='', source_sha256=manifest_sha)}
+    prs = row.get('dependency_update_prs', {}).get('items', [])
+    seen, by_goal = set(), {}
+    for signal in signals:
+        kind, key = signal['kind'], signal['id']
+        if kind not in ('security_alert', 'project_ci_failure') or key in seen:
+            continue
+        number = key.rsplit(':', 1)[-1]
+        if not re.fullmatch('[1-9][0-9]*', number):
+            continue
+        head = None
+        if kind == 'security_alert':
+            url = f'https://github.com/{repository}/security/dependabot/{number}'
+            if (key != f'alert:{repository}:{number}' or signal.get('state') != 'open'
+                    or plan['coverage']['security_alerts'] != 'available'
+                    or url not in signal.get('source_urls', [])):
+                continue
+            packages = [signal.get('package')]
+        else:
+            matches = [p for p in prs if str(p.get('number')) == number and p.get('state') == 'open']
+            if len(matches) != 1 or key != f'project-ci:{repository}:{number}':
+                continue
+            pr = matches[0]
+            head, ci = pr.get('head_sha'), pr.get('project_ci', {})
+            url = ci.get('source_url') or ''
+            if (not re.fullmatch('[0-9a-f]{40}', head or '')
+                    or url.partition('?')[0] != f'{API}/repos/{repository}/commits/{head}/check-runs'
+                    or signal.get('head_sha', head) != head
+                    or ci.get('state') != 'failed' or signal.get('project_ci') != ci
+                    or not any(c.get('status') == 'completed' and c.get('conclusion') in FAILED_CONCLUSIONS
+                               and not str(c.get('name')).lower().startswith('graph update:')
+                               and str(c.get('app')).lower() != 'dependabot' for c in ci.get('checks', []))
+                    or url not in signal.get('source_urls', [])):
+                continue
+            packages = pr['packages']
+        links = _goal_links(repository, packages, mapping)
+        if not links['direct']:
+            continue
+        seen.add(key)
+        score = _priority(kind, signal.get('severity', 'unknown'),
+                          kind == 'security_alert' and signal.get('fix_available') is True,
+                          len(links['direct']), len(links['downstream']))['score']
+        plan['findings'].append(dict(id=key, kind=kind, source_url=url, head_sha=head,
+                                     score=score, direct=links['direct'], downstream=links['downstream']))
+        for goal in links['direct'] + links['downstream']:
+            item = by_goal.setdefault(goal, dict(goal=goal, score=0, finding_ids=[]))
+            item['score'] = max(item['score'], score)
+            item['finding_ids'].append(key)
+    plan['ranked'] = sorted(by_goal.values(), key=lambda g: (-g['score'], g['goal']))
+    return plan
 
 
 class GitHubDependencyObserver:
@@ -336,7 +407,7 @@ class GitHubDependencyObserver:
                 mapped['repositories'][goal_repository] = {
                     'source_url': 'https://github.com/' + goal_repository,
                     'source_sha256': '',
-                    'goals': local,
+                    'goals': local, 'local_manifest': True,
                 }
             repos, repos_urls = client.items('/user/repos', {
                 'affiliation': 'owner', 'sort': 'pushed', 'direction': 'desc',
@@ -484,6 +555,7 @@ class GitHubDependencyObserver:
                         kind = 'project_ci_failure' if ci['state'] == 'failed' else 'project_ci_pending'
                         _add_signal(signals, signal_ids, {
                             'kind': kind,
+                            'head_sha': head_sha,
                             'id': 'project-ci:' + name + ':' + str(pr.get('number')),
                             'repository': name,
                             'packages': packages,
@@ -722,6 +794,8 @@ class GitHubDependencyObserver:
             })
         for signal in signals:
             goals = signal.get('goal_links', {})
+            if goals.get('goal_source') == 'historical_unverified':
+                goals = {}
             signal['priority'] = _priority(
                 signal['kind'], signal.get('severity', 'unknown'), signal.get('fix_available', False),
                 len(goals.get('direct', [])), len(goals.get('downstream', [])),

@@ -146,7 +146,11 @@ def run():
     assert 'not a vulnerability scan' in next(
         row for row in result['signals'] if row['kind'] == 'graph_refresh'
     )['health_claim']
-    assert next(row for row in result['signals'] if row['kind'] == 'alerts_disabled')['priority']['score'] == 74
+    for row in result['signals']:
+        if row['kind'] in ('alerts_disabled', 'dependency_graph_unavailable', 'dependency_graph_partial'):
+            assert row['priority']['score'] == 0 and not row['goal_links']['direct']
+        if row['kind'] == 'graph_refresh':
+            assert row['priority']['score'] == 0
 
     updated = by_repo['example-owner/updates']
     pr = updated['dependency_update_prs']['items'][0]
@@ -259,8 +263,75 @@ def test_security_alert_without_fix():
     print('Nullable patched version and canonical Python security-alert goal links passed.')
 
 
+
+def test_planning_input():
+    """Synthetic evidence only. No GitHub calls or credentials."""
+    import hashlib
+    import json
+    import subprocess
+    import tempfile
+    from goaltree_mcp.project import ProjectContext
+
+    class FixtureClient(FakeClient):
+        def items(self, path, params=None):
+            if path.endswith('/updates/dependabot/alerts'):
+                return [dict(number=9, state='open', dependency=dict(package=dict(ecosystem='pip', name='numpy')),
+                             security_advisory=dict(severity='high'), security_vulnerability={},
+                             html_url='https://github.com/example-owner/updates/security/dependabot/9')], [path]
+            return super().items(path, params)
+
+        def check_runs(self, path):
+            runs, urls = super().check_runs(path)
+            runs[1]['conclusion'] = 'failure'
+            return runs, urls
+
+    root = Path(__file__).resolve().parents[1]
+    ctx = ProjectContext(root/'project.toml', 'maintainer', provider='github')
+    repo = 'example-owner/updates'
+    original = dependency_health.GitHubClient
+    dependency_health.GitHubClient = FixtureClient
+    try:
+        result = ctx.tools['dependency_health_query'][1]('2026-11-01', goal_repository=repo)
+    finally:
+        dependency_health.GitHubClient = original
+    priority = ctx.commitment('terrain')['priority_input']
+    assert len(priority['finding_ids']) == 2 and priority['score'] == 142
+    assert 'priority_input' not in ctx.commitment('terrain','acceptance')
+    assert 'priority_input' not in ctx.commitment('standalone')
+    plan = dict(id='route', steps=[dict(tool='commitment_context', arguments=dict(commitment_id='terrain'))])
+    assert ctx.planning_context([plan])['priority_inputs'] == [priority]
+    result['signals'] *= 2
+    snapshot = dict(captured_at='2026-11-04T01:00:00Z', result=result, local_goal_manifest_sha256=ctx.config_sha256)
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)/'fixture.json'
+
+        def read():
+            path.write_text(json.dumps(snapshot))
+            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            requests = [dict(id=1,method='initialize',params=dict(protocolVersion='2025-06-18')),
+                        dict(method='notifications/initialized'),
+                        dict(id=2,method='tools/call',params=dict(name='roadmap_start',arguments={}))]
+            data = ''.join(json.dumps(dict(jsonrpc='2.0',**r))+'\n' for r in requests)
+            output = subprocess.check_output([sys.executable,'-m','goaltree_mcp','--project',root/'project.toml',
+                '--role','maintainer','--observer','goaltree','--health-snapshot',repo,path,sha],
+                input=data, text=True, cwd=root, timeout=30)
+            return json.loads(output.splitlines()[-1])['result']['structuredContent']['dependency_health']
+
+        report = read()
+        assert report['state']=='HISTORICAL' and report['ranked']==[priority]
+        assert len(report['findings'])==2 and report['findings'][1]['head_sha']=='a'*40
+        pr = next(r for r in result['repositories'] if r['repository']==repo)['dependency_update_prs']['items'][0]
+        pr['head_sha'] = 'b'*40
+        assert [f['kind'] for f in read()['findings']] == ['security_alert']
+        snapshot['local_goal_manifest_sha256'] = '0'*64
+        stale = read()
+        assert stale['state']=='STALE_GOAL_SOURCE' and not stale['ranked']
+    print('Synthetic stdio fixture passed: deduplication, route priority, wrong head and stale manifest.')
+
+
 if __name__ == '__main__':
     run()
     test_observer_query_registration()
     test_mcp_query_registration()
     test_security_alert_without_fix()
+    test_planning_input()

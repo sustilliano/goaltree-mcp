@@ -35,17 +35,24 @@ def register(ctx, provider):
     dependency_health = getattr(implementation, 'dependency_health', None)
     if callable(dependency_health):
         def query(since, goal_repository=None):
+            ctx.health_plan = None
             ctx.project_state()
             if getattr(ctx, 'dependency_health_map_source', None):
                 current = hashlib.sha256(ctx.file_bytes(ctx.dependency_health_map_source)).hexdigest()
                 if current != ctx.dependency_health_map_sha256:
                     raise ValueError('Dependency-health goal map changed; reopen the session')
-            return dependency_health(
+            result = dependency_health(
                 since=since,
                 goal_repository=goal_repository,
                 goal_map=getattr(ctx, 'dependency_health_goal_map', None),
                 local_goals=getattr(ctx, 'local_dependency_goal_map', None),
             )
+
+            if goal_repository:
+                from .dependency_health import planning_input
+                ctx.health_plan = planning_input(result, goal_repository, ctx.local_dependency_goal_map,
+                                                 ctx.config_sha256, ctx.config_sha256)
+            return result
 
         ctx.add(
             'dependency_health_query',

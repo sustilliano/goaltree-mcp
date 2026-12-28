@@ -11,7 +11,7 @@ import tomllib
 from jsonschema import Draft202012Validator
 from . import observer
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
-from .dependency_health import package_key, validate_goal_map
+from .dependency_health import package_key, validate_goal_map, planning_input
 from .revision import Repository, current_build
 from .versioning import VERSION_PATTERN, release_base, next_milestone
 from .graph import dependency_order
@@ -102,6 +102,7 @@ class ProjectContext(BaseContext):
                 'status': self.goals[goal_id].get('status', 'UNKNOWN'),
                 'description': self.goals[goal_id].get('description', ''),
             }
+        self.health_plan = None
         self.dependency_health_goal_map = None
         self.dependency_health_map_source = None
         self.dependency_health_map_sha256 = None
@@ -168,15 +169,44 @@ class ProjectContext(BaseContext):
             out['changelog_sha256']=hashlib.sha256(self.file_bytes(self.changelog_file)).hexdigest()
         return out
 
+    def load_health_snapshot(self, repository, path, checksum):
+        if 'workspace_observe' not in self.tools:
+            raise ValueError('Snapshot requires a role-visible observer')
+        with Path(path).open('rb') as stream:
+            raw = stream.read(2*1024*1024+1)
+        if len(raw) > 2*1024*1024 or hashlib.sha256(raw).hexdigest() != checksum:
+            raise ValueError('Invalid dependency snapshot size or SHA-256')
+        try:
+            data = json.loads(raw)
+            if not isinstance(data['captured_at'], str) or not data['captured_at']:
+                raise ValueError()
+            self.health_plan = planning_input(data['result'], repository, self.local_dependency_goal_map,
+                                              self.config_sha256, data['local_goal_manifest_sha256'],
+                                              captured_at=data['captured_at'])
+            self.health_plan['snapshot_sha256'] = checksum
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            raise ValueError('Invalid dependency snapshot') from None
+
     def roadmap_start(self):
-        return {'project':self.project_state(),'goals':[self.commitment(k) for k in sorted(self.visible_goals)],'dependency_order':[k for k in dependency_order(self.goal_graph) if k in self.visible_goals],'active_goal':self.goal.status() if self.goal else None,'terrain':self.terrain.boundaries() if self.terrain.paths else None,'basis':'Current project files and operator-defined roadmap; statuses are recorded, not automatically certified.'}
+        result = {'project':self.project_state(),'goals':[self.commitment(k) for k in sorted(self.visible_goals)],'dependency_order':[k for k in dependency_order(self.goal_graph) if k in self.visible_goals],'active_goal':self.goal.status() if self.goal else None,'terrain':self.terrain.boundaries() if self.terrain.paths else None,'basis':'Current project files and operator-defined roadmap; statuses are recorded, not automatically certified.'}
+
+        if self.health_plan is not None:
+            result['dependency_health'] = self.health_plan
+        return result
 
     def process_conversation(self,artifact):
         if artifact not in self.conversations: raise ValueError('Conversation outside role or unknown')
         return conversation_context(self.file_bytes(self.conversations[artifact],512*1024),self.terrain)
 
     def planning_context(self,plans):
-        return self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
+        terrain = self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
+        if self.health_plan is None:
+            return terrain
+        self.project_state()
+        targets = {s['arguments'].get('commitment_id') for p in plans for s in p['steps']
+                   if s['tool'] in ('commitment_context','workspace_observe','branch_prepare')}
+        return {**(terrain or {}), 'dependency_health': self.health_plan['state'],
+                'priority_inputs': [r for r in self.health_plan['ranked'] if r['goal'] in targets]}
 
     def profile(self,profile):
         if profile not in self.visible_schemas: raise ValueError('Schema outside role or unknown')
@@ -215,7 +245,14 @@ class ProjectContext(BaseContext):
                     gates['candidate'] = self.changes(Repository(self.root),base,git['goal_commit'])
                 except (ValueError, OSError):
                     gates['candidate'] = None
-        return {'gates':gates,'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+        result = {'gates':gates,'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+
+        if mode == 'context' and self.health_plan is not None:
+            for entry in self.health_plan['ranked']:
+                if entry['goal'] == commitment_id:
+                    result['priority_input'] = entry
+                    break
+        return result
 
     def local_checks(self, key):
         """Match declared Loom receipts only against role-visible artifact bytes."""
@@ -532,6 +569,8 @@ def main(argv=None):
     p.add_argument('--project',type=Path,required=True,help='Trusted local TOML project manifest')
     p.add_argument('--role',required=True)
     p.add_argument('--observer',help='Trusted installed observer entry point')
+    p.add_argument('--health-snapshot',nargs=3,metavar=('OWNER/REPO','FILE','SHA256'),
+                   help='Attach a pinned historical query for offline planning')
     mode=p.add_mutually_exclusive_group()
     mode.add_argument('--resume-from',nargs=4,metavar=('REPO','COMMIT','PATH','SNAPSHOT_SHA256'),
                       help='Read-only preview of a pinned local Git snapshot')
@@ -539,6 +578,10 @@ def main(argv=None):
     args=p.parse_args(argv)
     try:
         ctx=ProjectContext(args.project,args.role,read_contract(args.goal_file),args.observer)
+        if args.health_snapshot:
+            if args.observer != 'goaltree':
+                raise ValueError('Offline planning requires --observer goaltree')
+            ctx.load_health_snapshot(*args.health_snapshot)
         if args.resume_from:
             from .resume import register
             register(ctx,*args.resume_from)

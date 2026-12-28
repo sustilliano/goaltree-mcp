@@ -1,3 +1,10 @@
+# [0.2.2.3.dev3] — Dependency evidence in planning
+
+- Attach deduplicated, linked security and CI findings to roadmap and route planning.
+- Keep coverage gaps and graph refreshes separate from actionable goal priority.
+- Replay a pinned historical query locally and withhold ranking on manifest drift.
+- Independent review remains pending.
+
 # [0.2.2.3.dev2] — Dependency alert compatibility
 
 - Treat an advisory without a patched version as actionable evidence instead of aborting the query.

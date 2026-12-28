@@ -328,3 +328,33 @@ head SHA. Dependabot checks and graph-refresh runs are excluded. A successful
 graph refresh is reported as inventory evidence only, never as a vulnerability
 scan or project test pass. The test `python tests/test_dependency_health.py`
 exercises these distinctions and verifies MCP registration.
+
+### Use dependency evidence in planning
+
+Run the query with `goal_repository` set to the repository described by
+this project's manifest. Then call `roadmap_start` in the same session.
+Its `dependency_health` section shows source coverage, graph refresh count,
+finding URLs and ranked goals. Each linked `commitment_context` has a
+`priority_input` in context mode. Route comparisons include priority inputs
+for explicitly referenced goals. A new query replaces this session input.
+
+Only open advisories and failing project checks tied to an open dependency
+PR's exact head can contribute. GoalTree rebuilds package links using visible
+local goals, follows prerequisites downstream and uses the highest score per
+goal. Duplicate IDs count once. Historical external maps supply context only.
+Coverage gaps and graph refreshes contribute zero. An empty ranking makes no
+health claim. Priorities leave Loom checks, acceptance and execution unchanged.
+
+For offline inspection, keep the query response in a private JSON file under
+`result`, alongside `captured_at` and `local_goal_manifest_sha256` from the
+original observation. Supply the reviewed file's SHA-256 at startup.
+
+```sh
+python -m goaltree_mcp --project project.toml --role maintainer --observer goaltree \
+  --health-snapshot OWNER/REPOSITORY "$PRIVATE_QUERY" "$FILE_SHA256"
+```
+
+Call `roadmap_start` with `{}`. This reads up to 2 MiB with no GitHub calls.
+The operator chooses the repository and authorizes the file for this role.
+A matching manifest produces a historical view. A changed manifest yields
+`STALE_GOAL_SOURCE` and no ranking. A file digest checks identity only.
