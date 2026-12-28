@@ -495,9 +495,17 @@ def main(argv=None):
     p.add_argument('--project',type=Path,required=True,help='Trusted local TOML project manifest')
     p.add_argument('--role',required=True)
     p.add_argument('--observer',help='Trusted installed observer entry point')
-    p.add_argument('--goal-file',type=Path,help='Operator-approved immutable goal contract')
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument('--resume-from',nargs=4,metavar=('REPO','COMMIT','PATH','SNAPSHOT_SHA256'),
+                      help='Read-only preview of a pinned local Git snapshot')
+    mode.add_argument('--goal-file',type=Path,help='Operator-approved immutable goal contract')
     args=p.parse_args(argv)
-    try: serve(ProjectContext(args.project,args.role,read_contract(args.goal_file),args.observer))
+    try:
+        ctx=ProjectContext(args.project,args.role,read_contract(args.goal_file),args.observer)
+        if args.resume_from:
+            from .resume import register
+            register(ctx,*args.resume_from)
+        serve(ctx)
     except (ValueError,KeyError,OSError) as e:
         print(str(e)[:500],file=sys.stderr);return 1
     return 0

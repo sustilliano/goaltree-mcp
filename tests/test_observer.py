@@ -9,10 +9,12 @@ from pathlib import Path
 
 
 @contextmanager
-def server(root, provider, contract=None, role='writer'):
+def server(root, provider, contract=None, role='writer', resume=None):
     cmd = [sys.executable,'-m','goaltree_mcp','--project',root/'project.toml','--role',role]
     if provider:
         cmd += ['--observer', provider]
+    if resume:
+        cmd += ['--resume-from', *resume]
     if contract:
         cmd += ['--goal-file', contract]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as proc:
@@ -165,6 +167,7 @@ observe_artifacts = ["src"]
         assert call('goal_status')['state']=='HELD'
     assert not git('status','--porcelain')
     print('Verified',tip,obs['workspace_hash'],'REVIEW_REQUIRED -> HELD')
+    return snap
 
 
 if __name__ == '__main__':
