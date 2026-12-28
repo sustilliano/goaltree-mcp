@@ -14,6 +14,12 @@ inputs:
     description: Optional trusted baseline SHA-256, fail on mismatch
     default: ''
 outputs:
+  observed-sha:
+    description: Verified checkout commit
+    value: ${{ steps.observe.outputs.observed-sha }}
+  receipt-sha256:
+    description: Digest of repository, ref, commit, goal and observation
+    value: ${{ steps.observe.outputs.receipt-sha256 }}
   workspace-hash:
     description: GoalTree digest of scoped relative filenames and their content hashes
     value: ${{ steps.observe.outputs.workspace-hash }}
@@ -33,6 +39,7 @@ runs:
       shell: bash
       id: observe
       env:
+        OBSERVER_SHA: ${{ github.sha }}
         OBSERVER_MANIFEST: ${{ inputs.manifest }}
         OBSERVER_ROLE: ${{ inputs.role }}
         OBSERVER_GOAL: ${{ inputs.goal }}

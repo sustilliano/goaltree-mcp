@@ -10,7 +10,7 @@ observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
 artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume"]
 
 [roles.reader]
 schemas = ["context"]
@@ -108,7 +108,7 @@ requires = ["revision"]
 [roles.observer-ci]
 observe_workspace = true
 artifacts = ["core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version"]
-goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action"]
+goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume"]
 
 [artifacts.action]
 file = "action.yml"
@@ -129,3 +129,15 @@ release_predecessor = "planekey-observer"
 release_base_commit = "0d5cd4c385ce8b75fc103235eafa1da8a79b9796"
 artifacts = ["observer", "client", "action_test"]
 observe_artifacts = ["action", "workflow", "client", "observer", "manifest", "action_test", "readme", "version"]
+
+
+[goals.resume]
+description = "Compare pinned review evidence and observed commits across fresh checkouts without restoring authority."
+status = "OPEN"
+requires = ["observer-action"]
+branch_version = "0.2.2.2"
+release_major = 2
+release_predecessor = "observer-action"
+release_base_commit = "f4c7461103f77eb2acd1c2382b501f9f7157995e"
+artifacts = ["project", "client"]
+observe_artifacts = ["action", "workflow", "client", "core", "project", "revision", "observer", "manifest", "version"]

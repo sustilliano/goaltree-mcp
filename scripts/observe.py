@@ -1,4 +1,5 @@
 """Read-only GitHub Action client for the existing GoalTree stdio protocol."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,7 +52,21 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         # Keep paths, file data and errors originating from the project out of public logs.
         sys.exit('Observation failed. Check manifest, goal, role permissions, file scope and prerequisite gates.')
+    observed = env.get('OBSERVER_SHA')
+    if observed:
+        repo = env['GITHUB_WORKSPACE']
+        def git(*args):
+            return subprocess.check_output(['git', *args],cwd=repo,text=True).strip()
+        if (not re.fullmatch('[0-9a-f]{40}',observed) or git('rev-parse','HEAD') != observed
+                or git('status','--porcelain','--untracked-files=all')):
+            sys.exit('STALE_OR_UNVERIFIED: checkout does not match event.')
+        binding = dict(repository=env['GITHUB_REPOSITORY'], ref=env['GITHUB_REF'],
+                       commit=observed, goal=env['OBSERVER_GOAL'], observation=observation)
+        bound = hashlib.sha256(json.dumps(binding,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        print(f'Observed SHA {observed} receipt SHA-256 {bound}')
     with open(env['GITHUB_OUTPUT'],'a',encoding='utf-8') as out:
+        if observed:
+            print(f'observed-sha={observed}\nreceipt-sha256={bound}',file=out)
         print(f'workspace-hash={workspace}\nobservation-hash={observation}\nfiles-scanned={count}',file=out)
     with open(env['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as summary:
         print(f'## Workspace observation\n\n{count} authorized files\n\n'
