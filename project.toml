@@ -138,7 +138,7 @@ file = "tests/test_resume.py"
 
 [goals.resume]
 description = "Compare pinned review evidence and observed commits across fresh checkouts without restoring authority."
-status = "OPEN"
+status = "CLOSED"
 requires = ["observer-action"]
 branch_version = "0.2.2.2"
 release_major = 2
