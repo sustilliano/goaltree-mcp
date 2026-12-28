@@ -115,6 +115,8 @@ def package_key(purl):
         name = name[:version_at]
     name = unquote(name).strip().lower()
     ecosystem = ecosystem.strip().lower()
+    if ecosystem == 'pypi':
+        name = re.sub(r'[-_.]+', '-', name)
     if not name or not re.fullmatch(r'[a-z0-9.+_-]+', ecosystem):
         return None
     return 'pkg:' + ecosystem + '/' + name
@@ -380,13 +382,18 @@ class GitHubDependencyObserver:
                 }
                 for alert in alerts:
                     package = alert.get('dependency', {}).get('package', {})
-                    key = package_key(package.get('purl')) or (
-                        'pkg:' + str(package.get('ecosystem', 'unknown')).lower() + '/'
-                        + str(package.get('name', 'unknown')).lower()
-                    )
+                    ecosystem = str(package.get('ecosystem') or 'unknown').lower()
+                    # GitHub Dependabot calls the Python ecosystem `pip`; the
+                    # canonical package URL ecosystem is `pypi`.
+                    ecosystem = {'pip': 'pypi'}.get(ecosystem, ecosystem)
+                    key = package_key(package.get('purl')) or package_key(
+                        'pkg:' + ecosystem + '/' + str(package.get('name') or 'unknown')
+                    ) or 'pkg:unknown/unknown'
                     advisory = alert.get('security_advisory', {})
                     severity = str(advisory.get('severity', 'unknown')).lower()
-                    fix = alert.get('security_vulnerability', {}).get('first_patched_version', {})
+                    vulnerability = alert.get('security_vulnerability') or {}
+                    fix = vulnerability.get('first_patched_version') or {}
+                    patched_version = fix.get('identifier') if isinstance(fix, dict) else None
                     links = _goal_links(name, [key], repo_map)
                     signal = {
                         'kind': 'security_alert',
@@ -396,8 +403,8 @@ class GitHubDependencyObserver:
                         'severity': severity,
                         'summary': advisory.get('summary', 'Dependabot security alert'),
                         'state': alert.get('state'),
-                        'fix_available': bool(fix.get('identifier')),
-                        'patched_version': fix.get('identifier'),
+                        'fix_available': bool(patched_version),
+                        'patched_version': patched_version,
                         'goal_links': links,
                         'source_urls': [alert.get('html_url') or html],
                     }

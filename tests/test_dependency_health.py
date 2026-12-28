@@ -221,8 +221,46 @@ def test_observer_query_registration():
     assert result['owner'] == 'example-owner'
     print('The existing observer registers and invokes the read-only query.')
 
+def test_security_alert_without_fix():
+    class AlertClient(FakeClient):
+        def items(self, path, params=None):
+            if path.endswith('/updates/dependabot/alerts'):
+                return [
+                    {
+                        'number': number, 'state': 'open',
+                        'dependency': {'package': {'ecosystem': 'pip', 'name': 'NuMpY'}},
+                        'security_advisory': {'severity': 'high', 'summary': 'Synthetic alert'},
+                        'security_vulnerability': {'first_patched_version': fix},
+                        'html_url': f'https://github.com/example-owner/updates/security/dependabot/{number}',
+                    }
+                    for number, fix in [(1, None), (2, {'identifier': '2.4.0'})]
+                ], ['https://api.github.com' + path]
+            return super().items(path, params)
+
+    original = dependency_health.GitHubClient
+    dependency_health.GitHubClient = AlertClient
+    try:
+        result = dependency_health.GitHubDependencyObserver().dependency_health(
+            '2026-11-01', goal_map=goal_map()
+        )
+    finally:
+        dependency_health.GitHubClient = original
+    alerts = sorted((row for row in result['signals'] if row['kind'] == 'security_alert'),
+                    key=lambda row: row['id'])
+    assert len(alerts) == 2
+    for alert in alerts:
+        assert alert['package'] == 'pkg:pypi/numpy'
+        assert alert['goal_links']['direct'] == ['runtime']
+        assert alert['goal_links']['downstream'] == ['release']
+    assert alerts[0]['patched_version'] is None and not alerts[0]['fix_available']
+    assert alerts[1]['patched_version'] == '2.4.0' and alerts[1]['fix_available']
+    assert dependency_health.package_key('pkg:pypi/My_Package@1.2') == 'pkg:pypi/my-package'
+    assert len(result['repositories']) == 5
+    print('Nullable patched version and canonical Python security-alert goal links passed.')
+
 
 if __name__ == '__main__':
     run()
     test_observer_query_registration()
     test_mcp_query_registration()
+    test_security_alert_without_fix()

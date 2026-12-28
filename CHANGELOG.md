@@ -1,3 +1,9 @@
+# [0.2.2.3.dev2] — Dependency alert compatibility
+
+- Treat an advisory without a patched version as actionable evidence instead of aborting the query.
+- Normalize GitHub pip alert identifiers to canonical PyPI package keys for existing goal links.
+- Independent local MCP review; live alert coverage and integration gate remain open.
+
 # [0.2.2.3.dev1] — Read-only dependency health development
 
 - Added a built-in GitHub dependency observer through the existing GoalTree observer and role-scoped Loom.
