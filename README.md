@@ -281,3 +281,50 @@ section describes the parent branch.
 Run `python tests/test_observer.py planekey` with the provider installed to
 exercise the local stdio gate in a disposable repository. No Bridge access,
 credentials or publication are needed.
+
+## Read-only GitHub dependency health
+
+The built-in `github` observer adds a `dependency_health_query` MCP tool while
+reusing the existing observer registration and role-scoped GoalTree context.
+It reads repositories owned by the authenticated account with recent pushes,
+Dependabot alerts, update PRs, dependency SBOMs, and Actions evidence. It has
+no GitHub write methods.
+
+```sh
+GH_TOKEN=... python -m goaltree_mcp \
+  --project project.toml --role maintainer --observer github
+```
+
+Use a read-only credential with the endpoint-appropriate repository access;
+pass it through the environment, never the manifest or query arguments. Call
+`dependency_health_query` with `{"since":"2026-11-01"}`. To apply the current
+manifest's local package-to-goal links to one owned repository, also provide
+`"goal_repository":"OWNER/REPOSITORY"`. The inventory query still reports all
+owned repositories in scope. Local package links are declared under
+`[dependency_health.goal_packages]` with canonical, versionless package URLs,
+for example `terrain = ["pkg:pypi/numpy"]`. Goal prerequisites then propagate
+to downstream goals; package-to-goal links are never guessed.
+
+For other repositories, a role-visible JSON artifact can provide the explicit
+goal map using `{"schema_version":1,"repositories":{"OWNER/REPOSITORY":{
+"source_url":"https://github.com/OWNER/REPOSITORY/project.toml",
+"source_sha256":"<64 lowercase hex characters>","goals":{"goal-id":{
+"requires":[],"dependency_packages":["pkg:pypi/package"],
+"artifacts":["src/file.py"],"status":"OPEN","description":"..."}}}}}`.
+Reference it using `[dependency_health] goal_map_artifact = "artifact-id"`.
+Include every prerequisite goal in that repository's mapping and allowlist the
+artifact for the querying role. Keep account-specific maps and findings in a
+private consumer project, not this public manifest.
+
+Each source reports its own state: `no_findings` means a successful empty
+endpoint response, while disabled alerts, inaccessible endpoints, and
+unavailable graph exports remain explicit. A successful but incomplete SBOM
+is `partial` and records packages without usable identifiers instead of
+silently dropping them. `dependency_health_state` is
+`verified_healthy` only when alerts are enabled and empty and an SBOM export is
+available; its basis explicitly does not claim project CI success.
+`project_ci` is assessed separately from check runs on the exact Dependabot PR
+head SHA. Dependabot checks and graph-refresh runs are excluded. A successful
+graph refresh is reported as inventory evidence only, never as a vulnerability
+scan or project test pass. The test `python tests/test_dependency_health.py`
+exercises these distinctions and verifies MCP registration.

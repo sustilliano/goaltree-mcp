@@ -11,6 +11,7 @@ import tomllib
 from jsonschema import Draft202012Validator
 from . import observer
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
+from .dependency_health import package_key, validate_goal_map
 from .revision import Repository, current_build
 from .versioning import VERSION_PATTERN, release_base, next_milestone
 from .graph import dependency_order
@@ -43,6 +44,13 @@ class ProjectContext(BaseContext):
         self.schemas = config.get('schemas',{})
         self.artifacts = config.get('artifacts',{})
         self.goals = config.get('goals',{})
+        health_config = config.get('dependency_health', {})
+        if (not isinstance(health_config, dict)
+                or set(health_config) - {'goal_map_artifact', 'goal_packages'}):
+            raise ValueError('Invalid dependency-health project configuration')
+        configured_goal_packages = health_config.get('goal_packages', {})
+        if not isinstance(configured_goal_packages, dict):
+            raise ValueError('Invalid dependency-health goal package mapping')
         for data,label in [(self.schemas,'schema IDs'),(self.artifacts,'artifact IDs'),(self.goals,'goal IDs')]: checked_ids(list(data),label)
         self.visible_schemas=set(checked_ids(role_config.get('schemas',[]),'role schemas'))
         self.visible_artifacts=set(checked_ids(role_config.get('artifacts',[]),'role artifacts'))
@@ -79,6 +87,35 @@ class ProjectContext(BaseContext):
         self.terrain=Terrain({k:self.artifacts[k]['file'] for k in sorted(self.visible_artifacts) if self.artifacts[k].get('kind')=='source' or Path(self.artifacts[k]['file']).suffix in SOURCE_SUFFIXES},self.file_bytes)
         self.goal_sources={k:checked_ids(self.goals[k].get('artifacts',[]),'goal source artifacts') for k in self.visible_goals}
         if any(not set(v)<=self.terrain.paths.keys() for v in self.goal_sources.values()): raise ValueError('Goal source outside role or not source')
+        self.local_dependency_goal_map={}
+        for goal_id, packages in configured_goal_packages.items():
+            if goal_id not in self.goals or not isinstance(packages, list):
+                raise ValueError('Dependency-health mapping references an unknown goal')
+            if any(package_key(package) != package for package in packages) or len(packages) != len(set(packages)):
+                raise ValueError('Dependency-health packages must be unique canonical package URLs')
+        for goal_id in self.visible_goals:
+            packages = configured_goal_packages.get(goal_id, [])
+            self.local_dependency_goal_map[goal_id] = {
+                'requires': self.goal_graph[goal_id],
+                'dependency_packages': packages,
+                'artifacts': [self.artifacts[key]['file'] for key in self.goal_sources[goal_id]],
+                'status': self.goals[goal_id].get('status', 'UNKNOWN'),
+                'description': self.goals[goal_id].get('description', ''),
+            }
+        self.dependency_health_goal_map = None
+        self.dependency_health_map_source = None
+        self.dependency_health_map_sha256 = None
+        map_artifact = health_config.get('goal_map_artifact')
+        if map_artifact is not None:
+            if not isinstance(map_artifact, str) or map_artifact not in self.visible_artifacts:
+                raise ValueError('Dependency-health goal map must be a role-visible artifact')
+            try:
+                self.dependency_health_map_source = self.artifacts[map_artifact]['file']
+                goal_map_bytes = self.file_bytes(self.dependency_health_map_source)
+                self.dependency_health_goal_map = validate_goal_map(json.loads(goal_map_bytes))
+                self.dependency_health_map_sha256 = hashlib.sha256(goal_map_bytes).hexdigest()
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+                raise ValueError('Invalid dependency-health goal map artifact') from error
         if self.terrain.paths: self.terrain.register(self)
         self.conversations={k:self.artifacts[k]['file'] for k in self.visible_artifacts if self.artifacts[k].get('kind')=='conversation'}
         if self.conversations:
@@ -92,7 +129,7 @@ class ProjectContext(BaseContext):
             self.add('branch_prepare', 'Checkpoint only. Create or verify the exact local goal ref without checkout.',
                      obj(fields, tuple(fields)), self.prepare_branch)
         self.managed_tools=set(self.tools)
-        self.dependency_tools={'schema_context','commitment_context'} | ({'rgano_analyze_file'} if self.terrain.paths else set())
+        self.dependency_tools={'schema_context','commitment_context'} | ({'rgano_analyze_file'} if self.terrain.paths else set()) | ({'dependency_health_query'} if 'dependency_health_query' in self.tools else set())
         self.bind_goal(contract)
 
     def file_bytes(self, relative, max_size=512*1024):
