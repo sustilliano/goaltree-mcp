@@ -18,3 +18,7 @@ include = ["goaltree_mcp*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "goaltree_mcp.__version__"}
+
+# Preserve the component license in wheel distributions; no package-wide SPDX grant.
+[tool.setuptools.package-data]
+"goaltree_mcp.contract_schema" = ["LICENSE"]

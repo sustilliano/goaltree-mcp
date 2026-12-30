@@ -9,8 +9,8 @@ prepare_branches = true
 observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention"]
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality"]
 
 [roles.reader]
 schemas = ["context"]
@@ -207,3 +207,21 @@ release_base_commit = "3619976f9c8bea8e50154b32b85a1647c534d3c2"
 branch_base_commit = "3619976f9c8bea8e50154b32b85a1647c534d3c2"
 artifacts = ["retention", "retention_test", "review", "revision_test", "access"]
 observe_artifacts = ["retention", "retention_test", "review", "revision_test", "access", "manifest", "version", "readme"]
+
+[artifacts.contract_schema]
+file = "goaltree_mcp/contract_schema/__init__.py"
+
+[artifacts.schema_conformance]
+file = "tests/test_contract_schema.py"
+
+[goals.schema-neutrality]
+description = "Keep the Apache-licensed portable goal schema vendor-neutral and byte-compatible with the existing engine contract."
+status = "PARTIAL"
+requires = ["standalone"]
+branch_version = "0.2.2.6"
+release_major = 2
+release_predecessor = "release-retention"
+release_base_commit = "16ce0fa4fbaf4fc27d1ac9cda4d710cb0df69fc4"
+branch_base_commit = "16ce0fa4fbaf4fc27d1ac9cda4d710cb0df69fc4"
+artifacts = ["contract_schema", "schema_conformance", "core", "project"]
+observe_artifacts = ["contract_schema", "schema_conformance", "core", "project", "manifest", "version", "readme", "package"]

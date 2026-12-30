@@ -44,7 +44,7 @@ with `jsonschema>=4.18,<5` and `numpy>=1.24,<3`. Git is needed for branch/versio
 operations, not for the simplest read-only manifest.
 
 ```sh
-git clone --branch goal/release-retention https://github.com/sustilliano/goaltree-mcp.git
+git clone --branch goal/schema-neutrality https://github.com/sustilliano/goaltree-mcp.git
 cd goaltree-mcp
 python -m venv .venv
 # Linux/macOS:
@@ -208,7 +208,7 @@ commands. Changing the manifest or version mid-session requires reopening.
 
 A goal contract fixes the goal, role, requirements, constraints, exact tool
 arguments, route dependencies, action/time budgets and optional recovery or
-release policy. Read `goaltree://goal/schema` for the exact current format.
+release policy. Read `goaltree://goal/schema` for the exact current format. The portable [schema component](../schemas/README.md) is licensed under Apache-2.0; see the [scope](../LICENSES.md). This does not relicense the rest of the engine or grant permissions.
 
 In the example project above, call `goal_preview` with the following
 arguments. This single-checkpoint proposal tests only the presence of the
