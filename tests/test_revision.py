@@ -194,7 +194,41 @@ requires = ["base"]
     subprocess.check_output(review_cmd)
     assert subprocess.run(review_cmd+['--approve-review','incorrect'],capture_output=True).returncode != 0
     assert (root/'VERSION').read_text().strip() == '1.0.0.1.dev0'
-    subprocess.check_output(review_cmd+['--approve-review',snapshot['snapshot_sha256']])
+    # Optional retention uses the existing reviewed snapshot; no provider call,
+    # no project mutation during preview, and no acceptance of mismatched bytes.
+    staging = root.parent / 'staging'
+    staging.mkdir()
+    artifact = staging / 'model.onnx'
+    artifact.write_bytes(b'candidate artifact')
+    retention_plan = root.parent / 'retention-plan.json'
+    retention_plan.write_text(json.dumps(dict(
+        schema='goaltree-retention-plan/1',
+        destination=dict(kind='huggingface-model', repository='example/model', tag='v1.0.0.1'),
+        source_model=dict(repository='example/base', revision='1'*40),
+        artifacts=[dict(path='model.onnx', size_bytes=artifact.stat().st_size,
+                        sha256=sha(artifact.read_bytes()))])))
+    retained_cmd = review_cmd + ['--retention-plan', str(retention_plan), '--artifact-root', str(staging)]
+    preview = json.loads(subprocess.check_output(retained_cmd))
+    assert preview['local_review'] == 'PREVIEW_ONLY'
+    assert preview['retention']['candidate_commit'] == resumed['goal_commit']
+    assert preview['retention']['snapshot_sha256'] == snapshot['snapshot_sha256']
+    artifact.write_bytes(b'tampered artifact!')
+    assert subprocess.run(retained_cmd+['--approve-review',snapshot['snapshot_sha256']],capture_output=True).returncode != 0
+    assert (root/'VERSION').read_text().strip() == '1.0.0.1.dev0'
+    artifact.write_bytes(b'candidate artifact')
+    approved = json.loads(subprocess.check_output(retained_cmd+['--approve-review',snapshot['snapshot_sha256']]))
+    assert approved['local_review'] == 'LOCAL_REVIEW_RECORDED'
+    assert approved['retention'] == preview['retention']
+    assert approved['retention']['status'] == 'PREPARED_ONLY'
+    saved = root.parent/'retention-receipt.json'
+    saved.write_text(json.dumps(approved))
+    downloaded = root.parent/'downloaded'
+    downloaded.mkdir()
+    (downloaded/'model.onnx').write_bytes(artifact.read_bytes())
+    checked = json.loads(subprocess.check_output([sys.executable, '-m', 'goaltree_mcp.retention',
+        str(saved), str(downloaded), '--receipt-sha256', approved['retention']['receipt_sha256'],
+        '--revision', '4'*40]))
+    assert checked['status'] == 'MATCHED_LOCAL_COPY' and not checked['remote_verified']
     assert (root/'VERSION').read_text().strip() == '1.0.0.1'
     log = (root/'CHANGELOG.md').read_text()
     assert log.startswith('# [1.0.0.1]') and log.endswith(old_log)

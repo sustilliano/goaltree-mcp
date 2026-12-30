@@ -9,10 +9,11 @@ agent decide what to work on and verify the work without inventing success.
   MCP connection, your first goal, consumer manifests, Loom and RGANO,
   tool reference, version gates, review and troubleshooting.
 - [Project manifest](project.toml) — a real example of roles, goals and artifacts.
+- [Optional model/other artifact retention](docs/release-retention.md) — bind selected files to the existing reviewed release; no automatic upload.
 - [Change history](CHANGELOG.md) — development versions and evidence limits.
 - [Local validation](#local-validation) — runnable regression fixtures.
 
-This is the access-boundary development branch, not a merged release.
+This is a development branch, not a merged release.
 The server normally runs locally over stdio; the GitHub Action is a separate,
 finite read-only observer. No paid service or remote server is required for
 local use. The consumer owns the project and its acceptance criteria.
@@ -44,7 +45,7 @@ fork's Actions settings and usage limits before enabling it.
 
 ## Run in a fork
 
-1. Include `goal/access-boundary` when forking (or select the matching revision of your choice). If GitHub offers to copy
+1. Include `goal/release-retention` when forking (or select the matching revision of your choice). If GitHub offers to copy
    only the default branch, clear that checkbox. Choose this branch as the
    fork's default or bring the files into your fork's default branch for
    the **Run workflow** button.
@@ -436,6 +437,7 @@ python tests/test_resume.py
 python tests/test_dependency_health.py
 python tests/test_action.py
 python -m unittest discover -s tests -p test_access_boundary.py
+python -m unittest discover -s tests -p test_retention.py
 ```
 
 These exercise disposable local fixtures and stdio. The optional PlaneKey

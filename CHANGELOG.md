@@ -1,3 +1,9 @@
+# [0.2.2.5.dev1] — Optional release retention
+
+- Extend the existing local review command with an opt-in artifact retention plan and streaming SHA-256 verification through the selected staging root. Bind reviewed milestone, source commit, upstream model revision and exact artifact identity.
+- Add an offline readback check and document model-card retention and provider promotion without adding upload authority, credentials or new gates to ordinary releases. Never interpret matching local bytes as verified remote publication.
+- Add seven focused tests and extend the existing review CLI fixture. Native Windows and independent review remain pending.
+
 # [0.2.2.4.dev3] — First-run documentation corrections
 
 - Provide direct PowerShell virtual-environment startup commands without changing execution policies. Native Windows verification remains pending.

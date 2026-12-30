@@ -1,7 +1,7 @@
 # How to use GoalTree MCP
 
 A practical guide for developers, agent operators and reviewers. This guide
-describes the access-boundary development branch (0.2.2.4), not a published
+describes the development branch family, not a published
 package or an assertion that all roadmap goals have been accepted.
 
 ## 1. What the pieces do
@@ -44,7 +44,7 @@ with `jsonschema>=4.18,<5` and `numpy>=1.24,<3`. Git is needed for branch/versio
 operations, not for the simplest read-only manifest.
 
 ```sh
-git clone --branch goal/access-boundary https://github.com/sustilliano/goaltree-mcp.git
+git clone --branch goal/release-retention https://github.com/sustilliano/goaltree-mcp.git
 cd goaltree-mcp
 python -m venv .venv
 # Linux/macOS:
@@ -346,6 +346,8 @@ The branch workflow is intentionally separate from the simple read-only example:
    local review command without approval first. Only after genuine acceptance,
    run it with the exact snapshot digest. Git publication and roadmap closure
    are separate operator actions.
+
+For model or other release artifacts, see [optional release retention](release-retention.md). The normal review stays unchanged; the optional receipt binds exact artifact bytes to its snapshot and candidate. No publication authority is introduced.
 
 Use the full [branch preparation example](../README.md#prepare-a-local-goal-branch-unreleased)
 and [review procedure](../README.md#review-one-milestone-locally).
