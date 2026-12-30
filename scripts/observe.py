@@ -9,6 +9,8 @@ import sys
 
 
 def observe(workspace, manifest, role, goal):
+    if workspace == Path(workspace.anchor):
+        raise ValueError('Filesystem-wide CI workspace refused')
     path = Path(manifest)
     if (path.is_absolute() or '..' in path.parts or '.git' in path.parts
             or path.suffix != '.toml' or not (workspace / path).resolve().is_relative_to(workspace)
@@ -16,7 +18,8 @@ def observe(workspace, manifest, role, goal):
         raise ValueError('Invalid manifest')
     # Import from the action itself, never the consumer's working directory.
     cmd = [sys.executable, '-I', '-B', __file__, '--serve',
-           '--project', str(workspace / path), '--role', role, '--observer', 'goaltree']
+           '--project', str(workspace / path), '--workspace-root', str(workspace),
+           '--role', role, '--observer', 'goaltree']
     requests = [
         dict(id=1, method='initialize', params=dict(protocolVersion='2025-06-18')),
         dict(method='notifications/initialized'),

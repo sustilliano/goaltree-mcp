@@ -1,3 +1,10 @@
+# [0.2.2.4.dev1] — Confined project access
+
+- Require a distinct operator-only flag for filesystem-wide project roots and support an optional enclosing workspace ceiling. The GitHub Action always supplies its workspace and never enables the override.
+- Use canonical directory identity and bounded, regular-file-only descriptor-relative reads on POSIX; on Windows check the final opened handle path before reading. Keep role allowlists and existing release gates intact.
+- Bound explicitly selected contract, dependency snapshot and review-input reads independently; resume stays a read-only pinned Git preview.
+- Repair the observer-ci manifest scope by adding the already-required graph source artifact; no new role privilege or private data. Add eight synthetic and real-manifest/stdio regressions for workspace ceiling, root policy, role restrictions, symlink replacement and non-regular files. Windows runtime and independent review are not claimed.
+
 # [0.2.2.3.dev3] — Dependency evidence in planning
 
 - Attach deduplicated, linked security and CI findings to roadmap and route planning.

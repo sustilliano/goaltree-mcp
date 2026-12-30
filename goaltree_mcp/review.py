@@ -6,14 +6,15 @@ import tempfile
 from pathlib import Path
 
 from . import observer
+from .access import read_operator_file
 from .core import digest, encode
 from .project import ProjectContext, read_contract
 from .revision import Repository
 from .versioning import goal_release_snapshot
 
 
-def review(project, contract, snapshot, reasons, package=False, provider=None):
-    ctx = ProjectContext(project, contract['role'], contract, provider)
+def review(project, contract, snapshot, reasons, package=False, provider=None, *, allow_filesystem_root=False):
+    ctx = ProjectContext(project, contract['role'], contract, provider, allow_filesystem_root=allow_filesystem_root)
     status = snapshot['status']
     if ('branch_prepare' not in ctx.tools or not ctx.goal.release_tree
             or status['contract_sha256'] != ctx.goal.sha
@@ -83,10 +84,12 @@ def main():
     parser.add_argument('--approve-review', metavar='SNAPSHOT_SHA256')
     parser.add_argument('--goaltree-package', action='store_true')
     parser.add_argument('--observer')
+    parser.add_argument('--allow-filesystem-root', action='store_true')
     args = parser.parse_args()
     root, record, updates = review(args.project, read_contract(args.contract),
-                                   json.loads(args.snapshot.read_bytes()),
-                                   json.loads(args.reasons.read_bytes()), args.goaltree_package, args.observer)
+                                   json.loads(read_operator_file(args.snapshot, 4*1024*1024)),
+                                   json.loads(read_operator_file(args.reasons, 4*1024*1024)), args.goaltree_package, args.observer,
+                                   allow_filesystem_root=args.allow_filesystem_root)
     print(encode(dict(record=record, metadata=list(updates))))
     if args.approve_review is None:
         return

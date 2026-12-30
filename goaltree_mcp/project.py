@@ -10,6 +10,7 @@ import sys
 import tomllib
 from jsonschema import Draft202012Validator
 from . import observer
+from .access import MAX_MANIFEST, ProjectFiles, checked_root, read_operator_file
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
 from .dependency_health import package_key, validate_goal_map, planning_input
 from .revision import Repository, current_build
@@ -26,13 +27,19 @@ def checked_ids(values, label):
 
 class ProjectContext(BaseContext):
     """A usable standalone consumer for explicit local project data."""
-    def __init__(self, manifest, role, contract=None, provider=None):
+    def __init__(self, manifest, role, contract=None, provider=None, *, allow_filesystem_root=False, workspace_root=None):
         manifest = Path(manifest).resolve(strict=True)
-        self.root = manifest.parent
+        if workspace_root is not None:
+            ceiling = checked_root(workspace_root, allow_filesystem_root=allow_filesystem_root)
+            if not manifest.is_relative_to(ceiling):
+                raise ValueError('Manifest outside operator-selected workspace')
+        self.files = ProjectFiles(manifest.parent, allow_filesystem_root=allow_filesystem_root)
+        self.root = self.files.root
         self.manifest = manifest
-        config = tomllib.loads(manifest.read_text(encoding='utf-8'))
+        raw = self.files.read(manifest.name, MAX_MANIFEST)
+        config = tomllib.loads(raw.decode('utf-8'))
         self.project = config['project']['name']
-        self.config_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        self.config_sha256 = hashlib.sha256(raw).hexdigest()
         role_config = config['roles'][role]
         self.version_file = config['project'].get('version_file')
         self.changelog_file = config['project'].get('changelog_file')
@@ -134,17 +141,11 @@ class ProjectContext(BaseContext):
         self.bind_goal(contract)
 
     def file_bytes(self, relative, max_size=512*1024):
-        p=Path(relative)
-        if p.is_absolute() or '..' in p.parts or not p.parts or any(x in ('.git','.env') for x in p.parts): raise ValueError('File outside project allowlist')
-        q=self.root/p
-        if any((self.root/Path(*p.parts[:i])).is_symlink() for i in range(1,len(p.parts)+1)) or not q.resolve().is_relative_to(self.root) or not q.is_file(): raise ValueError('Unsafe or missing project file')
-        with q.open('rb') as f: raw=f.read(max_size+1)
-        if len(raw)>max_size: raise ValueError('File exceeds read budget')
-        return raw
+        return self.files.read(relative, max_size)
 
     def project_state(self):
         current=self.file_bytes(self.version_file).decode().strip() if self.version_file else self.working_version
-        if current!=self.working_version or hashlib.sha256(self.manifest.read_bytes()).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
+        if current!=self.working_version or hashlib.sha256(self.file_bytes(self.manifest.name, MAX_MANIFEST)).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
         out={'project':self.project,'version':current,'role':self.role,'manifest_sha256':self.config_sha256}
         if 'branch_prepare' in self.tools:
             out['recorded_version'] = self.base_version
@@ -172,8 +173,7 @@ class ProjectContext(BaseContext):
     def load_health_snapshot(self, repository, path, checksum):
         if 'workspace_observe' not in self.tools:
             raise ValueError('Snapshot requires a role-visible observer')
-        with Path(path).open('rb') as stream:
-            raw = stream.read(2*1024*1024+1)
+        raw = read_operator_file(path, 2*1024*1024)
         if len(raw) > 2*1024*1024 or hashlib.sha256(raw).hexdigest() != checksum:
             raise ValueError('Invalid dependency snapshot size or SHA-256')
         try:
@@ -538,7 +538,7 @@ class ProjectContext(BaseContext):
         return checks
 
     def role_context(self):
-        return {**super().role_context(),'project':self.project,'version':self.project_state()['version'],'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals)}
+        return {**super().role_context(),'project':self.project,'version':self.project_state()['version'],'schemas':sorted(self.visible_schemas),'artifacts':sorted(self.visible_artifacts),'goals':sorted(self.visible_goals), 'file_access': {'backend': self.files.backend, 'filesystem_root_override': self.files.root_override}}
 
     def project_resources(self):
         rows=[{'uri':'goaltree://project/'+n,'name':n,'mimeType':'application/json'} for n in (('state','roadmap','terrain') if self.terrain.paths else ('state','roadmap'))]
@@ -557,7 +557,7 @@ class ProjectContext(BaseContext):
 
 def read_contract(path):
     if path is None: return None
-    with Path(path).open('rb') as f: raw=f.read(MAX_GOAL+1)
+    raw=read_operator_file(path, MAX_GOAL)
     if len(raw)>MAX_GOAL: raise ValueError('Goal contract size limit')
     value=json.loads(raw); encode(value)
     if not isinstance(value,dict): raise ValueError('Goal contract must be an object')
@@ -568,6 +568,8 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--project',type=Path,required=True,help='Trusted local TOML project manifest')
     p.add_argument('--role',required=True)
+    p.add_argument('--allow-filesystem-root',action='store_true',help='Explicit operator override for a filesystem-wide project root; not recommended')
+    p.add_argument('--workspace-root',type=Path,help='Optional trusted enclosing workspace boundary')
     p.add_argument('--observer',help='Trusted installed observer entry point')
     p.add_argument('--health-snapshot',nargs=3,metavar=('OWNER/REPO','FILE','SHA256'),
                    help='Attach a pinned historical query for offline planning')
@@ -577,7 +579,7 @@ def main(argv=None):
     mode.add_argument('--goal-file',type=Path,help='Operator-approved immutable goal contract')
     args=p.parse_args(argv)
     try:
-        ctx=ProjectContext(args.project,args.role,read_contract(args.goal_file),args.observer)
+        ctx=ProjectContext(args.project,args.role,read_contract(args.goal_file),args.observer,allow_filesystem_root=args.allow_filesystem_root,workspace_root=args.workspace_root)
         if args.health_snapshot:
             if args.observer != 'goaltree':
                 raise ValueError('Offline planning requires --observer goaltree')

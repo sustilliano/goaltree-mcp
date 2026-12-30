@@ -132,6 +132,35 @@ The engine exports a snapshot for independent review. Publication stays outside 
 
 ## Boundaries
 
+The standalone server takes its initial project access only from the trusted
+operator's `--project PATH` and selected role. The manifest's canonical parent
+is the project directory; an optional `--workspace-root PATH` places it under a
+separate enclosing workspace ceiling. A manifest at a filesystem or volume
+root is rejected unless the operator deliberately supplies
+`--allow-filesystem-root` at launch. That flag never enlarges the artifact
+allowlist, roles, branching privileges, or approved checkpoint arguments. It
+cannot be set by a manifest or MCP caller. GitHub Actions deliberately do not
+expose that override and bind the child process to the runner workspace.
+
+Project reads use the directory identity established at startup, reject
+symlinks/unsafe components and non-regular files, and read at most the declared
+byte budget. POSIX opens each directory and file relative to verified directory
+descriptors with no-follow flags; Windows checks the opened handle's final
+path before reading, additionally rejecting reparse points and device aliases.
+Platforms without either mechanism refuse access. The Windows implementation
+requires independent native Windows verification; Linux descriptor-relative
+and stdio tests are the current evidence. Contract, historical dependency
+snapshot and review inputs explicitly chosen at startup can reside separately
+and are bounded as individual reads, not grants to browse their directories.
+The role context identifies the file-access backend and root-override state.
+
+This does not grant a role authority over arbitrary files. It is also not
+production filesystem isolation: hard links, mounts, mutable file contents,
+trusted Git metadata, operator-installed providers, and the host process's OS
+permissions remain separate concerns. Review remains an operator-only action;
+no write or external command tool is added by this goal.
+
+
 Goal/session state and ad-hoc schemas currently remain in memory. Restarting does not resume checkpoint state. This is a local MCP service, not an OS sandbox or automatic code editor, and tool-returned observations are not independent evidence of correctness. Clients still own tool registration; this service cannot force a host model to use it before other host tools. The provided transport is the extracted stdio implementation, not a claim of official SDK certification. This is publicly viewable development-candidate source, not a package-registry publication; distribution licensing has not been selected by the owner.
 
 ## RGANO as planning terrain (0.2.0)
