@@ -1,3 +1,8 @@
+# [0.2.2.4.dev2] — Operator and developer documentation
+
+- Add a complete [how-to guide](docs/how-to-use.md), including installation, role-scoped consumer setup, a read-only goal contract, checkpoint operation, Loom and RGANO boundaries, complete tool inventory, branch versions, independent review, recovery and troubleshooting.
+- Reorganize the README entry point and retain the earlier implementation reference. Documentation-only development commit; no gate or authority changes.
+
 # [0.2.2.4.dev1] — Confined project access
 
 - Require a distinct operator-only flag for filesystem-wide project roots and support an optional enclosing workspace ceiling. The GitHub Action always supplies its workspace and never enables the override.
