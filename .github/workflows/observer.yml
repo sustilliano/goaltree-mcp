@@ -42,12 +42,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OBSERVED: ${{ steps.scan.outputs.observed-sha }}
           RECEIPT: ${{ steps.scan.outputs.receipt-sha256 }}
+          BOUNDARY: ${{ steps.scan.outputs.deployment-boundary-sha256 }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF" == refs/heads/* && "$OBSERVED" == "$GITHUB_SHA" ]]
+          [[ "$BOUNDARY" =~ ^[0-9a-f]{64}$ ]]
           encoded="$(python -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["GITHUB_REF_NAME"],safe="/"))')"
           tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq '.object.sha')" || tip=unknown
           status=CURRENT_AT_CHECK
           if [[ "$tip" != "$OBSERVED" ]]; then status=STALE_OR_UNVERIFIED; fi
-          printf '%s observed=%s tip=%s receipt=%s\n' "$status" "$OBSERVED" "$tip" "$RECEIPT" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s observed=%s tip=%s receipt=%s boundary=%s\n' "$status" "$OBSERVED" "$tip" "$RECEIPT" "$BOUNDARY" | tee -a "$GITHUB_STEP_SUMMARY"
           [[ "$status" == CURRENT_AT_CHECK ]]

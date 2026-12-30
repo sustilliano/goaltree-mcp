@@ -5,7 +5,7 @@ inputs:
     description: Project manifest relative to the checked-out workspace
     default: project.toml
   role:
-    description: Role granting observe_workspace and access to the configured files
+    description: Nonprivileged role granting observe_workspace and access to the configured files; branch/release roles refused
     default: observer-ci
   goal:
     description: Exact goal ID declaring observe_artifacts
@@ -18,7 +18,7 @@ outputs:
     description: Verified checkout commit
     value: ${{ steps.observe.outputs.observed-sha }}
   receipt-sha256:
-    description: Digest of repository, ref, commit, goal and observation
+    description: Digest of repository, ref, commit, goal, observation and deployment boundary
     value: ${{ steps.observe.outputs.receipt-sha256 }}
   workspace-hash:
     description: GoalTree digest of scoped relative filenames and their content hashes
@@ -26,6 +26,9 @@ outputs:
   observation-hash:
     description: Observation receipt bound to the role, manifest and goal
     value: ${{ steps.observe.outputs.observation-hash }}
+  deployment-boundary-sha256:
+    description: Receipt for actual tool catalog, root mode and seven refused calls
+    value: ${{ steps.observe.outputs.deployment-boundary-sha256 }}
   files-scanned:
     description: Number of authorized files scanned
     value: ${{ steps.observe.outputs.files-scanned }}

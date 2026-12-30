@@ -412,6 +412,8 @@ reference](../README.md#rgano-as-planning-terrain-020) for limits.
 
 ## 9. GitHub Actions and custom adapters
 
+The Action verifies the deployment boundary, not merely the source version.
+See [the runtime refusal checks and incident record](deployment-boundary.md).
 Use the [included Action](../action.yml) from a trusted pinned revision after
 checking out your own consumer repository, or run the supplied workflow in
 a fork. See [the Action setup](../README.md#run-in-a-fork). It runs the same

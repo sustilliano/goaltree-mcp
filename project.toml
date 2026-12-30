@@ -9,8 +9,8 @@ prepare_branches = true
 observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality"]
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary"]
 
 [roles.reader]
 schemas = ["context"]
@@ -107,8 +107,8 @@ requires = ["revision"]
 
 [roles.observer-ci]
 observe_workspace = true
-artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version", "dependency_health", "dependency_health_test", "access", "access_test", "graph"]
-goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary"]
+artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version", "dependency_health", "dependency_health_test", "access", "access_test", "graph", "deployment_boundary_test", "deployment_boundary_doc"]
+goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "deployment-boundary"]
 
 [artifacts.action]
 file = "action.yml"
@@ -225,3 +225,22 @@ release_base_commit = "16ce0fa4fbaf4fc27d1ac9cda4d710cb0df69fc4"
 branch_base_commit = "16ce0fa4fbaf4fc27d1ac9cda4d710cb0df69fc4"
 artifacts = ["contract_schema", "schema_conformance", "core", "project"]
 observe_artifacts = ["contract_schema", "schema_conformance", "core", "project", "manifest", "version", "readme", "package"]
+
+
+[artifacts.deployment_boundary_test]
+file = "tests/test_deployment_boundary.py"
+
+[artifacts.deployment_boundary_doc]
+file = "docs/deployment-boundary.md"
+
+[goals.deployment-boundary]
+description = "Verify the deployed read-only Action surface actually refuses ungranted tools and unlisted scope in the same stdio session as the observation."
+status = "PARTIAL"
+requires = ["observer-action"]
+branch_version = "0.2.2.7"
+release_major = 2
+release_predecessor = "schema-neutrality"
+release_base_commit = "5246d77a51bb90d2b97371f326f320322e41d829"
+branch_base_commit = "5246d77a51bb90d2b97371f326f320322e41d829"
+artifacts = ["client", "observer", "access", "deployment_boundary_test"]
+observe_artifacts = ["action", "workflow", "client", "deployment_boundary_test", "deployment_boundary_doc", "manifest", "version"]
