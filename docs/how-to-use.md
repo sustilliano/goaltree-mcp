@@ -53,10 +53,20 @@ python -m pip install .
 python -m goaltree_mcp --project project.toml --role maintainer --observer goaltree
 ```
 
-Windows users can activate with `.venv\\Scripts\\Activate.ps1` in PowerShell
-(or use the full path to `.venv\\Scripts\\python.exe`). Follow the host's own
-venv policies; do not disable operating-system protections. The Windows
-file-handle access path is implemented but still needs native verification.
+On Windows, use PowerShell from the cloned repository root. The example
+assumes Python 3.11 is installed; use another verified Python 3.11+ interpreter
+if needed.
+
+```powershell
+py -3.11 -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install .
+& .\.venv\Scripts\python.exe -m goaltree_mcp --project project.toml --role maintainer --observer goaltree
+```
+
+Running the environment's Python directly avoids changing activation policy.
+See [Python's virtual environment documentation](https://docs.python.org/3/library/venv.html#how-venvs-work).
+The Windows file-handle access path is implemented but still needs native
+verification.
 
 The last command starts a **stdio server**. Waiting without a banner is normal:
 do not treat it as an interactive CLI or browser page. Stdout carries newline-
@@ -118,11 +128,14 @@ Use `tools/list` to discover exact argument schemas and available tools, and
 `goaltree://schema/<id>`, `goaltree://artifact/<id>`.
 The `role_workflow` MCP prompt summarizes the role's workflow.
 
-For a direct smoke test, launch the server and submit these three lines; each
-request occupies exactly one line. A notification has no response.
+For a direct smoke test, launch the server and submit the first line. Wait
+for the initialize response and confirm its protocol version is supported
+before sending the initialized notification, then the tool request. Each
+message occupies exactly one line; the notification has no response. See the
+[MCP 2025-06-18 initialize schema](https://modelcontextprotocol.io/specification/2025-06-18/schema#initializerequest).
 
 ```jsonl
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"goaltree-smoke","version":"1.0.0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"roadmap_start","arguments":{}}}
 ```

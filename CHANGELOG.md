@@ -1,3 +1,8 @@
+# [0.2.2.4.dev3] — First-run documentation corrections
+
+- Provide direct PowerShell virtual-environment startup commands without changing execution policies. Native Windows verification remains pending.
+- Complete the MCP 2025-06-18 initialize example and document the response/notification order. No runtime or release-gate changes.
+
 # [0.2.2.4.dev2] — Operator and developer documentation
 
 - Add a complete [how-to guide](docs/how-to-use.md), including installation, role-scoped consumer setup, a read-only goal contract, checkpoint operation, Loom and RGANO boundaries, complete tool inventory, branch versions, independent review, recovery and troubleshooting.
