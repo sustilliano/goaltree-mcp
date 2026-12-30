@@ -1,3 +1,10 @@
+# [0.2.2.8.dev1] — Unified policy evaluation
+
+- Add an opt-in RGANO evaluator inside the existing `workspace_observe` scope. No new provider, tool, traversal or execution authority. Detect bounded Go authorization defaults/direct local file access review candidates and Python credential/endpoint default candidates; report unsupported or incomplete coverage separately.
+- Reuse the existing dependency graph and observation receipt for named coverage checks, distinct candidate IDs and role-visible goal priorities. Stale source evidence suppresses priorities; existing dependency-health inputs, schema contract, CI deployment boundary and review authority remain intact.
+- Exercise the exact public Google MCP Toolbox historical and corrected source as a local static regression; it is not a new vulnerability report or a live service test. Keep scoped receipts in private evidence storage. The local-root correction does not change bucket-default policy.
+- Scope and limitations documented; policy-evaluation remains PARTIAL until independent review.
+
 # [0.2.2.7.dev1] — Action deployment boundary
 
 - Record the October 2026 Google MCP Toolbox fail-closed proposal and December ASF Syncope public demo incident as separate evidence for default-deny deployment controls.

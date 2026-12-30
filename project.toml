@@ -9,8 +9,8 @@ prepare_branches = true
 observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary"]
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc", "policy_engine", "policy_test", "policy_doc"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary", "policy-evaluation"]
 
 [roles.reader]
 schemas = ["context"]
@@ -107,8 +107,8 @@ requires = ["revision"]
 
 [roles.observer-ci]
 observe_workspace = true
-artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version", "dependency_health", "dependency_health_test", "access", "access_test", "graph", "deployment_boundary_test", "deployment_boundary_doc"]
-goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "deployment-boundary"]
+artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version", "dependency_health", "dependency_health_test", "access", "access_test", "graph", "deployment_boundary_test", "deployment_boundary_doc", "policy_engine", "policy_test", "policy_doc"]
+goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "deployment-boundary", "policy-evaluation"]
 
 [artifacts.action]
 file = "action.yml"
@@ -244,3 +244,25 @@ release_base_commit = "5246d77a51bb90d2b97371f326f320322e41d829"
 branch_base_commit = "5246d77a51bb90d2b97371f326f320322e41d829"
 artifacts = ["client", "observer", "access", "deployment_boundary_test"]
 observe_artifacts = ["action", "workflow", "client", "deployment_boundary_test", "deployment_boundary_doc", "manifest", "version"]
+
+[artifacts.policy_engine]
+file = "goaltree_mcp/policy.py"
+
+[artifacts.policy_test]
+file = "tests/test_policy.py"
+
+[artifacts.policy_doc]
+file = "docs/policy-evaluation.md"
+
+[goals.policy-evaluation]
+description = "Evaluate authorization-default and scoped-file policy candidates on existing observation bytes, bind evidence and rank linked goals without granting acceptance."
+status = "PARTIAL"
+requires = ["observer-action"]
+branch_version = "0.2.2.8"
+release_major = 2
+release_predecessor = "deployment-boundary"
+release_base_commit = "462759d94134abf83ff214271eed8c1a242bf886"
+branch_base_commit = "462759d94134abf83ff214271eed8c1a242bf886"
+artifacts = ["policy_engine", "observer", "core", "policy_test"]
+observe_artifacts = ["policy_engine", "observer", "core", "policy_test"]
+policy_evaluate = true

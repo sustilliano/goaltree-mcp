@@ -20,9 +20,17 @@ def load_provider(name):
 
 def register(ctx, provider):
     ctx.observed = {}
+    ctx.policy_plan = None
+    policy_goals = set()
     for key in ctx.visible_goals:
+        policy = ctx.goals[key].get('policy_evaluate',False)
+        if type(policy) is not bool:
+            raise ValueError('Invalid policy evaluator selection')
+        if policy:
+            policy_goals.add(key)
         items = ctx.goals[key].get('observe_artifacts')
         if items is None:
+            if policy: raise ValueError('Policy evaluation requires declared observation artifacts')
             continue
         if (not isinstance(items, list) or not 1 <= len(items) <= 48
                 or any(not isinstance(k, str) for k in items) or len(set(items)) != len(items)):
@@ -72,6 +80,8 @@ def register(ctx, provider):
         ctx.project_state()
         if commitment_id not in allowed:
             raise ValueError('Observation outside role')
+        if commitment_id in policy_goals:
+            ctx.policy_plan = None
         files, hashes = {}, {}
         total = 0
         for artifact in ctx.observed[commitment_id]:
@@ -109,6 +119,14 @@ def register(ctx, provider):
                         source_hashes=hashes, files_scanned=len(files),
                         risk_level=result['risk_level'], high_risk_files=result['high_risk_files'],
                         **{k:result[k] for k in fields})
+        if commitment_id in policy_goals:
+            paths = {aid:ctx.artifacts[aid]['file'] for aid in ctx.observed[commitment_id]}
+            graph = {k:ctx.goal_graph[k] for k in ctx.visible_goals}
+            linked = {k:set(ctx.goal_sources.get(k,())) | set(ctx.observed.get(k,())) for k in graph}
+            evidence['policy_evaluation'] = ctx.terrain.policy_context(
+                files, paths, linked, graph, {k:ctx.goals[k].get('status','UNKNOWN') for k in graph})
+            ctx.policy_plan = dict(hashes=dict(hashes), manifest_sha256=ctx.config_sha256,
+                                   result=evidence['policy_evaluation'])
         return dict(**evidence, observation_sha256=digest(evidence), dry_run=True,
                     basis='Local file identity and advisory risk only. Independent review required.')
 
