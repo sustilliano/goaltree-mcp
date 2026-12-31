@@ -9,6 +9,7 @@ import re
 import sys
 import tomllib
 from jsonschema import Draft202012Validator
+from . import observer
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
 from .revision import Repository, current_build
 from .versioning import VERSION_PATTERN, release_base, next_milestone
@@ -24,7 +25,7 @@ def checked_ids(values, label):
 
 class ProjectContext(BaseContext):
     """A usable standalone consumer for explicit local project data."""
-    def __init__(self, manifest, role, contract=None):
+    def __init__(self, manifest, role, contract=None, provider=None):
         manifest = Path(manifest).resolve(strict=True)
         self.root = manifest.parent
         self.manifest = manifest
@@ -82,6 +83,7 @@ class ProjectContext(BaseContext):
         self.conversations={k:self.artifacts[k]['file'] for k in self.visible_artifacts if self.artifacts[k].get('kind')=='conversation'}
         if self.conversations:
             self.add('rgano_process_conversation','Compare code blocks from an explicitly allowed historical JSON conversation against current role-scoped source.',obj({'artifact':STR},('artifact',)),self.process_conversation)
+        observer.register(self, provider if role_config.get('observe_workspace') is True else None)
         self.read_only_tools=set(self.tools)-{'schema_ingest'}
         if role_config.get('prepare_branches') is True:
             self.checkpoint_only.add('branch_prepare')
@@ -117,6 +119,12 @@ class ProjectContext(BaseContext):
         if build:
             if build['goal'] in self.visible_goals:
                 out['build'] = build
+                if 'release_base' in out and self.goals[build['goal']].get('release_predecessor'):
+                    try:
+                        out['accepted_predecessor'] = self.predecessor(build['goal'])
+                        out['release_base'] = out['accepted_predecessor']['branch_version']
+                    except (ValueError, OSError, KeyError):
+                        out.update(version_gate='UNVERIFIED_PREDECESSOR', release_base=None)
             if current != build['branch_version']:
                 out['version'] = build['development_version']
         if self.changelog_file:
@@ -159,8 +167,14 @@ class ProjectContext(BaseContext):
                 git['build'] = None
         gates = self.gates(commitment_id)
         if 'release_major' in g and self.release_enabled:
-            prefix, minor = next_milestone(self.base_version, g['release_major'])
-            gates['planned'] = {'goal_version':prefix+'.0', 'next_milestone':f'{prefix}.{minor}',
+            try:
+                baseline = self.release_baseline(commitment_id)
+                prefix, minor = next_milestone(baseline, g['release_major'])
+                gates['release_base'] = release_base(baseline)
+            except (OSError, ValueError, KeyError):
+                gates['blockers'].append('Unverified predecessor')
+                prefix, minor = None, None
+            gates['planned'] = None if prefix is None else {'goal_version':prefix+'.0', 'next_milestone':f'{prefix}.{minor}',
                                 'disposition':'PENDING_OR_HELD' if gates['blockers'] else 'PLAN_ONLY'}
             base = g.get('release_base_commit')
             if git and git['goal_commit'] and base and re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', base):
@@ -212,8 +226,42 @@ class ProjectContext(BaseContext):
                 needed.update(self.goal_graph[node])
         return [node for node in order if node in needed and node != key]
 
+    def predecessor(self, key):
+        """Verify the accepted integration commit separately from the last publication."""
+        if key not in self.visible_goals:
+            return None
+        item = self.goals[key]
+        parent = item.get('release_predecessor')
+        if parent is None:
+            return None
+        pin = item['release_base_commit']
+        if parent not in self.goal_graph[key] or not re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', pin):
+            raise ValueError('Invalid release predecessor')
+        repo = Repository(self.root)
+        if repo.resolve('goal/'+parent)[1] != pin:
+            raise ValueError('Predecessor ref changed')
+        previous = tomllib.loads(repo.blob(pin, self.manifest.name))
+        source = previous['goals'][parent]
+        if (source != self.goals[parent] or source.get('status') != 'CLOSED'
+                or previous['project']['name'] != self.project
+                or previous['project'].get('development_base') != self.base_version
+                or previous['project'].get('version_file') != self.version_file
+                or not self.version_file):
+            raise ValueError('Predecessor acceptance or project identity changed')
+        origin = source.get('branch_base_commit', source.get('release_base_commit'))
+        build = repo.build(source['branch_version'], origin, pin)
+        if repo.blob(pin, self.version_file).strip() != build['development_version']:
+            raise ValueError('Invalid predecessor development stamp')
+        return build
+
+    def release_baseline(self, key):
+        predecessor = self.predecessor(key)
+        return predecessor['branch_version'] if predecessor else self.base_version
+
     def validate_route(self, goal, steps, order):
         if 'branch_prepare' not in self.tools:
+            if goal.release_tree and goal.contract['goal'] in self.observed:
+                raise ValueError('Observed release requires branch authority')
             return
         actions = [s for s in steps.values() if s['tool'] == 'branch_prepare']
         if not actions and not goal.release_tree:
@@ -236,6 +284,7 @@ class ProjectContext(BaseContext):
                                  self.working_version)):
             raise ValueError('Development version differs from next milestone')
         first = goal.release_tree['milestones'][0]['requirements']
+        observer.check_route(self, key, steps, actions[0], first)
         if (not set(actions[0]['checks']) <= set(first)
                 or not any(goal.requirements[k]['mode'] == 'operator_review' for k in first)):
             raise ValueError('Next milestone requires branch checks and independent review')
@@ -250,7 +299,10 @@ class ProjectContext(BaseContext):
                 target = step['arguments']['commitment_id']
                 if target in self.visible_goals and set(self.goal_graph[target]) <= prior:
                     prior.add(target)
-        missing = set(self.prerequisite_order(key)) - accepted[actions[0]['id']]
+        gate = actions[0]
+        if key in self.observed:
+            gate = next(s for s in steps.values() if s['tool']=='workspace_observe')
+        missing = set(self.prerequisite_order(key)) - accepted[gate['id']]
         if missing:
             raise ValueError('Missing ordered acceptance checkpoints: ' + ', '.join(sorted(missing)))
 
@@ -263,6 +315,22 @@ class ProjectContext(BaseContext):
         visible = [path for path in changed if path in allowed]
         return dict(base_commit=base, candidate_commit=tip, changed_paths=visible,
                     changed_count=len(changed), changed_paths_sha256=digest(changed))
+
+    def evidence_issue(self, goal):
+        for node, step in goal.nodes.items():
+            if step['tool'] != 'workspace_observe' or goal.steps[node]['status'] != 'PASS':
+                continue
+            observed = goal.observations.get(node, {}).get('source_hashes', {})
+            # Paths come exclusively from role-visible project artifacts.
+            key = step['arguments']['commitment_id']
+            try:
+                files = [self.artifacts[k]['file'] for k in self.observed[key]]
+                hashes = {p: hashlib.sha256(self.file_bytes(p,256*1024)).hexdigest() for p in files}
+                if hashes == observed:
+                    continue
+            except (OSError, ValueError):
+                pass
+            return 'Workspace evidence stale. Recheck sources under a new route.'
 
     def release_evidence(self, goal):
         if 'branch_prepare' not in self.tools:
@@ -277,9 +345,16 @@ class ProjectContext(BaseContext):
             return evidence
         self.project_state()
         evidence['branch'] = receipt
+        if key in self.observed:
+            try:
+                evidence['workspace'] = observer.recheck(self,key,goal.nodes,goal.steps)
+            except (ValueError, OSError):
+                evidence['blockers'].append('Workspace evidence stale or unavailable')
         try:
             repo = Repository(self.root)
             bound = goal.nodes[branch]['arguments']
+            if self.predecessor(key) != receipt.get('predecessor'):
+                raise ValueError('Predecessor changed')
             state = repo.verify(key, self.goal_graph[key], **{k:v for k,v in bound.items() if k!='commitment_id'})
             if (state['current_branch'] != state['goal_branch']
                     or state['commit'] != receipt['goal_commit']):
@@ -303,7 +378,8 @@ class ProjectContext(BaseContext):
         if gates['blockers']:
             raise ValueError('Unresolved gates: ' + ', '.join(gates['blockers']))
         repo = Repository(self.root)
-        self.verify_base(repo, binding['base_commit'])
+        observer.recheck(self,commitment_id,self.goal.nodes,self.goal.steps)
+        self.verify_base(repo, binding['base_commit'], commitment_id)
         declaration = self.goals[commitment_id]
         origin = declaration.get('branch_base_commit', binding['base_commit'])
         version = declaration.get('branch_version', self.goal.release_tree['milestones'][0]['version'])
@@ -313,11 +389,17 @@ class ProjectContext(BaseContext):
         if receipt['goal_commit'] != tip:
             raise ValueError('Branch changed while preparing version')
         receipt['build'] = build
-        return {**receipt, 'recorded_version':self.base_version, 'base_version':release_base(self.base_version),
+        receipt['predecessor'] = self.predecessor(commitment_id)
+        return {**receipt, 'recorded_version':self.base_version, 'base_version':release_base(self.goal.release_base),
                 'next_milestone':self.goal.release_tree['milestones'][0]['version'],
                 'contract_sha256':self.goal.sha, 'gates':gates}
 
-    def verify_base(self, repo, base):
+    def verify_base(self, repo, base, key):
+        previous = self.predecessor(key)
+        if previous:
+            if base != previous['commit']:
+                raise ValueError('Base differs from accepted predecessor')
+            return
         if not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', base):
             raise ValueError('Expected full Git base commit')
         # Read only the same project files already authorized at startup.
@@ -416,9 +498,10 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--project',type=Path,required=True,help='Trusted local TOML project manifest')
     p.add_argument('--role',required=True)
+    p.add_argument('--observer',help='Trusted installed observer entry point')
     p.add_argument('--goal-file',type=Path,help='Operator-approved immutable goal contract')
     args=p.parse_args(argv)
-    try: serve(ProjectContext(args.project,args.role,read_contract(args.goal_file)))
+    try: serve(ProjectContext(args.project,args.role,read_contract(args.goal_file),args.observer))
     except (ValueError,KeyError,OSError) as e:
         print(str(e)[:500],file=sys.stderr);return 1
     return 0

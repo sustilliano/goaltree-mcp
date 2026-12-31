@@ -111,7 +111,8 @@ class Goal:
         schema=goal_schema(context.role, context.release_enabled)
         Draft202012Validator(schema).validate(contract)
         self.schema=schema; self.contract=contract; self.sha=digest(contract)
-        self.release_tree=goal_versions(context.base_version,contract)
+        self.release_base = context.release_baseline(contract['goal']) if 'release' in contract else context.base_version
+        self.release_tree=goal_versions(self.release_base,contract)
         self.requirements={r['id']:r for r in contract['requirements']}
         if len(self.requirements)!=len(contract['requirements']): raise ValueError('Duplicate requirement IDs')
         required=set()
@@ -180,7 +181,7 @@ class Goal:
             status['release_evidence'] = evidence
             if evidence['blockers']:
                 status.update(state='HELD', hold_reason='Release evidence incomplete')
-        return goal_release_snapshot(self.context.base_version,self.contract,status)
+        return goal_release_snapshot(self.release_base,self.contract,status)
 
     def compare(self):
         return {'terrain':self.context.goal_planning_context(self.contract['goal'], list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
@@ -249,6 +250,11 @@ class Goal:
 
     def status(self):
         self.expire()
+        if self.state in ('ACTIVE','CHECKPOINTS_SATISFIED','REVIEW_REQUIRED'):
+            issue = self.context.evidence_issue(self)
+            if issue:
+                self.state='HELD'
+                self.hold_reason=issue
         checks={k:{'state':'REVIEW_REQUIRED' if r['mode']=='operator_review' else 'NOT_EVALUATED','description':r['description']} for k,r in self.requirements.items()}
         for step_id,s in self.steps.items():
             if step_id in self.subgoals: continue
@@ -461,6 +467,8 @@ class BaseContext:
         self.goal=None
 
     def validate_route(self, goal, steps, order): pass
+    def evidence_issue(self, goal): return None
+    def release_baseline(self, key): return self.base_version
     def release_evidence(self, goal): return None
     def goal_planning_context(self, goal, plans):
         # Keep the original hook for adapters which do not use roadmap IDs.
