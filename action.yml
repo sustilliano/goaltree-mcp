@@ -1,0 +1,45 @@
+name: GoalTree workspace observer
+description: Run a fork's scoped, read-only observer and return hash receipts
+inputs:
+  manifest:
+    description: Project manifest relative to the checked-out workspace
+    default: project.toml
+  role:
+    description: Role granting observe_workspace and access to the configured files
+    default: observer-ci
+  goal:
+    description: Exact goal ID declaring observe_artifacts
+    default: observer-action
+  expected-workspace-hash:
+    description: Optional trusted baseline SHA-256, fail on mismatch
+    default: ''
+outputs:
+  workspace-hash:
+    description: GoalTree digest of scoped relative filenames and their content hashes
+    value: ${{ steps.observe.outputs.workspace-hash }}
+  observation-hash:
+    description: Observation receipt bound to the role, manifest and goal
+    value: ${{ steps.observe.outputs.observation-hash }}
+  files-scanned:
+    description: Number of authorized files scanned
+    value: ${{ steps.observe.outputs.files-scanned }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      with:
+        python-version: '3.12'
+    - name: Observe the selected files
+      shell: bash
+      id: observe
+      env:
+        OBSERVER_MANIFEST: ${{ inputs.manifest }}
+        OBSERVER_ROLE: ${{ inputs.role }}
+        OBSERVER_GOAL: ${{ inputs.goal }}
+        OBSERVER_EXPECTED: ${{ inputs.expected-workspace-hash }}
+      run: |
+        set -euo pipefail
+        env_dir="$(mktemp -d "$RUNNER_TEMP/goaltree.XXXXXXXX")"
+        python -I -m venv "$env_dir"
+        "$env_dir/bin/python" -I -m pip install --disable-pip-version-check --only-binary=:all: 'jsonschema>=4.18,<5' 'numpy>=1.26,<3'
+        "$env_dir/bin/python" -I -B "$GITHUB_ACTION_PATH/scripts/observe.py"

@@ -28,7 +28,9 @@ def register(ctx, provider):
     allowed = sorted(k for k,v in ctx.observed.items() if set(v) <= ctx.visible_artifacts)
     if not provider or not allowed:
         return
-    scan = load_provider(provider)
+    # Public forks need no plugin or credentials. Reuse GoalTree's canonical
+    # digest over the already verified file hashes, without assigning a risk score.
+    scan = None if provider == 'goaltree' else load_provider(provider)
 
     def observe(commitment_id, suggestion=None):
         ctx.project_state()
@@ -45,15 +47,24 @@ def register(ctx, provider):
             files[path] = raw
             hashes[path] = hashlib.sha256(raw).hexdigest()
         try:
-            result = scan(dict(files), ctx.project, commitment_id, suggestion)
+            if scan is None:
+                workspace = digest(hashes)
+                result = dict(workspace_hash=workspace, source_hashes=hashes,
+                              report_hash=digest([ctx.project,commitment_id,workspace]),
+                              risk_level='unassessed', high_risk_files=None)
+                if suggestion is not None:
+                    result['suggestion_hash'] = digest([workspace,suggestion])
+            else:
+                result = scan(dict(files), ctx.project, commitment_id, suggestion)
             fields = ['workspace_hash', 'report_hash']
             if suggestion is not None:
                 fields.append('suggestion_hash')
             if (result['source_hashes'] != hashes
                     or any(not re.fullmatch('[0-9a-f]{64}', result[k]) for k in fields)
-                    or result['risk_level'] not in ('low','medium','high','critical')
-                    or type(result['high_risk_files']) is not int
-                    or not 0 <= result['high_risk_files'] <= len(files)):
+                    or (scan is not None and (
+                        result['risk_level'] not in ('low','medium','high','critical')
+                        or type(result['high_risk_files']) is not int
+                        or not 0 <= result['high_risk_files'] <= len(files)))):
                 raise ValueError()
         except Exception:
             raise ValueError('Incomplete or invalid local observation') from None
