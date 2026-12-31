@@ -12,6 +12,7 @@ agent decide what to work on and verify the work without inventing success.
 - [Apache-licensed portable schema and compatibility policy](schemas/README.md) — [component license scope](LICENSES.md); the rest of GoalTree is not relicensed.
 - [Optional model/other artifact retention](docs/release-retention.md) — bind selected files to the existing reviewed release; no automatic upload.
 - [Deployment-boundary checks and incident record](docs/deployment-boundary.md) — runtime refusal evidence for CI.
+- [Policy evaluation inside the existing observer](docs/policy-evaluation.md) — scope, rule coverage, evidence and Loom links.
 - [Change history](CHANGELOG.md) — development versions and evidence limits.
 - [Local validation](#local-validation) — runnable regression fixtures.
 
@@ -47,7 +48,7 @@ fork's Actions settings and usage limits before enabling it.
 
 ## Run in a fork
 
-1. Include `goal/deployment-boundary` when forking (or select the matching revision of your choice). If GitHub offers to copy
+1. Include `goal/policy-evaluation` when forking (or select the matching revision of your choice). If GitHub offers to copy
    only the default branch, clear that checkbox. Choose this branch as the
    fork's default or bring the files into your fork's default branch for
    the **Run workflow** button.

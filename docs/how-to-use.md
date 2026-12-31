@@ -24,6 +24,9 @@ does not replace the editor, Git client, tests or the operator.
 | Version | A goal branch identity plus its first-parent development commit count; not proof of acceptance. |
 | Review | Independent examination of actual candidate and evidence before local release metadata advancement. |
 
+For opt-in authorization and configuration review on the exact observation bytes,
+see [policy evaluation](policy-evaluation.md). It is not another provider or tool.
+
 The main loop is **read roadmap → inspect evidence → compare routes → approve
 contract → execute ready checkpoints → inspect results → review → recalculate
 priority**. Do not keep rebuilding a roadmap instead of doing the selected work.

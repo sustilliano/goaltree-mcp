@@ -210,15 +210,46 @@ class ProjectContext(BaseContext):
         return self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
 =======
     def planning_context(self,plans):
+        return self.goal_planning_context(None,plans)
+
+    def goal_planning_context(self,goal,plans):
         terrain = self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
-        if self.health_plan is None:
+        if self.health_plan is None and self.policy_plan is None:
             return terrain
         self.project_state()
         targets = {s['arguments'].get('commitment_id') for p in plans for s in p['steps']
                    if s['tool'] in ('commitment_context','workspace_observe','branch_prepare')}
+<<<<<<< previous-stack
         return {**(terrain or {}), 'dependency_health': self.health_plan['state'],
                 'priority_inputs': [r for r in self.health_plan['ranked'] if r['goal'] in targets]}
 >>>>>>> goal/dependency-health
+||||||| common-base
+        return {**(terrain or {}), 'dependency_health': self.health_plan['state'],
+                'priority_inputs': [r for r in self.health_plan['ranked'] if r['goal'] in targets]}
+=======
+        if goal in self.visible_goals: targets.add(goal)
+        result = dict(terrain or {})
+        if self.health_plan is not None:
+            result.update(dependency_health=self.health_plan['state'],
+                          priority_inputs=[r for r in self.health_plan['ranked'] if r['goal'] in targets])
+        if self.policy_plan is not None:
+            # Keep the finding-to-goal relationship tied to the actual bytes.
+            # A changed file or missing path invalidates the prior priorities.
+            plan = self.policy_plan
+            try:
+                current = {p:hashlib.sha256(self.file_bytes(p,256*1024)).hexdigest()
+                           for p in plan['hashes']}
+            except (OSError,ValueError):
+                current = {}
+            if plan['manifest_sha256'] != self.config_sha256 or current != plan['hashes']:
+                result.update(policy_state='STALE_OBSERVATION', policy_inputs=[])
+            else:
+                findings = plan['result']
+                result.update(policy_state=findings['disposition'],
+                              policy_sha256=findings['policy_sha256'],
+                              policy_inputs=[r for r in findings['ranked'] if r['goal'] in targets])
+        return result
+>>>>>>> goal/policy-evaluation
 
     def profile(self,profile):
         if profile not in self.visible_schemas: raise ValueError('Schema outside role or unknown')

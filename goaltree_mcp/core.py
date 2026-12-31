@@ -159,7 +159,13 @@ class Goal:
         return goal_release_snapshot(self.release_base,self.contract,status)
 
     def compare(self):
+<<<<<<< previous-stack
         return {'terrain':self.context.goal_planning_context(self.contract['goal'], list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
+||||||| common-base
+        return {'terrain':self.context.planning_context(list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
+=======
+        return {'terrain':self.context.goal_planning_context(self.contract['goal'],list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
+>>>>>>> goal/policy-evaluation
 
     def customize(self,mode,route_id,description,tradeoffs,picks=None,steps=None,register=False):
         self.expire()
@@ -445,10 +451,15 @@ class BaseContext:
     def evidence_issue(self, goal): return None
     def release_baseline(self, key): return self.base_version
     def release_evidence(self, goal): return None
+<<<<<<< previous-stack
     def goal_planning_context(self, goal, plans):
         # Keep the original hook for adapters which do not use roadmap IDs.
         return self.planning_context(plans)
 
+||||||| common-base
+=======
+    def goal_planning_context(self, goal, plans): return self.planning_context(plans)
+>>>>>>> goal/policy-evaluation
     def planning_context(self, plans): return None
     def dependencies_for(self, step, result, goal): return None
     def dependency_check(self, step, result): return {'state':'UNKNOWN','reason':'No project dependency evaluator'}

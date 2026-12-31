@@ -375,6 +375,12 @@ class Terrain:
         self.read=read
         self.cache={}
 
+    @staticmethod
+    def policy_context(files, artifact_paths, goal_artifacts, graph, goal_status):
+        """Evaluate the observer's exact already-scoped bytes; no new traversal."""
+        from .policy import evaluate
+        return evaluate(files, artifact_paths, goal_artifacts, graph, goal_status)
+
     def scan(self):
         rows={}; vectors={}; total=0
         for key,path in sorted(self.paths.items()):
