@@ -1,3 +1,9 @@
+# [0.2.2.6.dev1] — Vendor-neutral schema contract
+
+- Apply Apache-2.0 only to the portable schema definitions and consumer examples, with component license texts and an explicit scope index. Other components and private implementations are not relicensed.
+- Move pure schema construction into the licensed component; retain backwards-compatible engine imports and exact role-bound schema output. Provide an offline schema export and vendor-neutral compatibility guidance.
+- Pin schema conformance against the prior branch and live stdio. No change to permissions, acceptance, release semantics, or marketplace publication.
+
 # [0.2.2.5.dev1] — Optional release retention
 
 - Extend the existing local review command with an opt-in artifact retention plan and streaming SHA-256 verification through the selected staging root. Bind reviewed milestone, source commit, upstream model revision and exact artifact identity.

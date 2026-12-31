@@ -9,6 +9,7 @@ agent decide what to work on and verify the work without inventing success.
   MCP connection, your first goal, consumer manifests, Loom and RGANO,
   tool reference, version gates, review and troubleshooting.
 - [Project manifest](project.toml) — a real example of roles, goals and artifacts.
+- [Apache-licensed portable schema and compatibility policy](schemas/README.md) — [component license scope](LICENSES.md); the rest of GoalTree is not relicensed.
 - [Optional model/other artifact retention](docs/release-retention.md) — bind selected files to the existing reviewed release; no automatic upload.
 - [Change history](CHANGELOG.md) — development versions and evidence limits.
 - [Local validation](#local-validation) — runnable regression fixtures.
@@ -45,7 +46,7 @@ fork's Actions settings and usage limits before enabling it.
 
 ## Run in a fork
 
-1. Include `goal/release-retention` when forking (or select the matching revision of your choice). If GitHub offers to copy
+1. Include `goal/schema-neutrality` when forking (or select the matching revision of your choice). If GitHub offers to copy
    only the default branch, clear that checkbox. Choose this branch as the
    fork's default or bring the files into your fork's default branch for
    the **Run workflow** button.
@@ -199,7 +200,7 @@ permissions remain separate concerns. Review remains an operator-only action;
 no write or external command tool is added by this goal.
 
 
-Goal/session state and ad-hoc schemas currently remain in memory. Restarting does not resume checkpoint state. This is a local MCP service, not an OS sandbox or automatic code editor, and tool-returned observations are not independent evidence of correctness. Clients still own tool registration; this service cannot force a host model to use it before other host tools. The provided transport is the extracted stdio implementation, not a claim of official SDK certification. This is publicly viewable development-candidate source, not a package-registry publication; distribution licensing has not been selected by the owner.
+Goal/session state and ad-hoc schemas currently remain in memory. Restarting does not resume checkpoint state. This is a local MCP service, not an OS sandbox or automatic code editor, and tool-returned observations are not independent evidence of correctness. Clients still own tool registration; this service cannot force a host model to use it before other host tools. The provided transport is the extracted stdio implementation, not a claim of official SDK certification. This is publicly viewable development-candidate source, not a package-registry publication; only the portable schema component has a new Apache-2.0 grant. Other distribution rights are not granted by this change; see [the scope index](LICENSES.md).
 
 ## RGANO as planning terrain
 
@@ -447,6 +448,7 @@ python tests/test_dependency_health.py
 python tests/test_action.py
 python -m unittest discover -s tests -p test_access_boundary.py
 python -m unittest discover -s tests -p test_retention.py
+python -m unittest discover -s tests -p test_contract_schema.py
 ```
 
 These exercise disposable local fixtures and stdio. The optional PlaneKey
