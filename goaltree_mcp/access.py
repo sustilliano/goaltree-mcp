@@ -4,6 +4,7 @@ Logical artifact/role authorization remains the caller's responsibility.
 This is a filesystem guardrail, not a process sandbox or a Git trust model.
 """
 import os
+import hashlib
 import stat
 from pathlib import Path
 
@@ -174,6 +175,40 @@ class ProjectFiles:
             raise ValueError('File exceeds read budget')
         return raw
 
+
+    def hash_file(self, relative, expected_size):
+        """Stream one operator-selected artifact through the same verified handle."""
+        parts = _parts(relative)
+        if type(expected_size) is not int or expected_size < 0:
+            raise ValueError('Invalid expected artifact size')
+        try:
+            if self.backend == 'posix-no-follow':
+                fd = _open_posix(self.root, self.identity, parts)
+            elif self.backend == 'windows-final-handle':
+                fd = _open_windows(self.root, self.identity, parts)
+            else:
+                raise ValueError('Secure project file access unavailable')
+            try:
+                before = os.fstat(fd)
+                if not stat.S_ISREG(before.st_mode) or before.st_size != expected_size:
+                    raise ValueError('Artifact is not a regular file of the expected size')
+                checksum = hashlib.sha256()
+                remaining = expected_size
+                while remaining:
+                    block = os.read(fd, min(1024 * 1024, remaining))
+                    if not block:
+                        raise ValueError('Artifact truncated during hashing')
+                    checksum.update(block)
+                    remaining -= len(block)
+                after = os.fstat(fd)
+                if (os.read(fd, 1) or _identity(before) != _identity(after)
+                        or before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns):
+                    raise ValueError('Artifact changed during hashing')
+                return checksum.hexdigest()
+            finally:
+                os.close(fd)
+        except OSError:
+            raise ValueError('Unsafe or missing project artifact') from None
 
 def read_operator_file(path, max_size):
     """Read one explicitly supplied startup file, not a new project scope."""

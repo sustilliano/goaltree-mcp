@@ -14,6 +14,7 @@ schemas = ["context", "goal"]
 <<<<<<< previous-stack
 <<<<<<< previous-stack
 <<<<<<< previous-stack
+<<<<<<< previous-stack
 artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "terrain_test"]
 goals = ["separation", "standalone", "terrain", "revision"]
 ||||||| common-base
@@ -51,6 +52,13 @@ goals = ["separation", "standalone", "terrain", "revision", "planekey-observer",
 artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test"]
 goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary"]
 >>>>>>> goal/access-boundary
+||||||| common-base
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary"]
+=======
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention"]
+>>>>>>> goal/release-retention
 
 [roles.reader]
 schemas = ["context"]
@@ -232,3 +240,22 @@ release_base_commit = "83354fb43e0775ceb5d85271a5605ffe6f4d880f"
 branch_base_commit = "83354fb43e0775ceb5d85271a5605ffe6f4d880f"
 artifacts = ["access", "access_test", "project", "resume", "review", "client", "observer"]
 observe_artifacts = ["access", "access_test", "project", "resume", "review", "client", "observer", "manifest", "version"]
+
+
+[artifacts.retention]
+file = "goaltree_mcp/retention.py"
+
+[artifacts.retention_test]
+file = "tests/test_retention.py"
+
+[goals.release-retention]
+description = "Extend the current operator review with optional exact artifact retention and local readback, without granting publication authority."
+status = "PARTIAL"
+requires = ["access-boundary"]
+branch_version = "0.2.2.5"
+release_major = 2
+release_predecessor = "access-boundary"
+release_base_commit = "3619976f9c8bea8e50154b32b85a1647c534d3c2"
+branch_base_commit = "3619976f9c8bea8e50154b32b85a1647c534d3c2"
+artifacts = ["retention", "retention_test", "review", "revision_test", "access"]
+observe_artifacts = ["retention", "retention_test", "review", "revision_test", "access", "manifest", "version", "readme"]

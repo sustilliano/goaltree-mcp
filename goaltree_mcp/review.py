@@ -5,7 +5,7 @@ import tomllib
 import tempfile
 from pathlib import Path
 
-from . import observer
+from . import observer, retention
 from .access import read_operator_file
 from .core import digest, encode
 from .project import ProjectContext, read_contract
@@ -85,13 +85,23 @@ def main():
     parser.add_argument('--goaltree-package', action='store_true')
     parser.add_argument('--observer')
     parser.add_argument('--allow-filesystem-root', action='store_true')
+    parser.add_argument('--retention-plan', type=Path, help='Optional operator-selected artifact retention plan')
+    parser.add_argument('--artifact-root', type=Path, help='Explicit artifact staging directory')
     args = parser.parse_args()
+    if (args.retention_plan is None) != (args.artifact_root is None):
+        parser.error('--retention-plan and --artifact-root must be supplied together')
+    snapshot = json.loads(read_operator_file(args.snapshot, 4*1024*1024))
     root, record, updates = review(args.project, read_contract(args.contract),
-                                   json.loads(read_operator_file(args.snapshot, 4*1024*1024)),
+                                   snapshot,
                                    json.loads(read_operator_file(args.reasons, 4*1024*1024)), args.goaltree_package, args.observer,
                                    allow_filesystem_root=args.allow_filesystem_root)
-    print(encode(dict(record=record, metadata=list(updates))))
+    result = dict(record=record, metadata=list(updates))
+    if args.retention_plan is not None:
+        plan = json.loads(read_operator_file(args.retention_plan, retention.MAX_PLAN))
+        result['retention'] = retention.prepare(plan, args.artifact_root, snapshot, record)
+        result['local_review'] = 'PREVIEW_ONLY'
     if args.approve_review is None:
+        print(encode(result))
         return
     if args.approve_review != record['snapshot_sha256']:
         raise ValueError('Approval must identify this exact reviewed snapshot')
@@ -101,6 +111,9 @@ def main():
             (Path(staging)/Path(name).name).write_bytes(data)
         for name in updates:
             (Path(staging)/Path(name).name).replace(root/name)
+    if 'retention' in result:
+        result['local_review'] = 'LOCAL_REVIEW_RECORDED'
+    print(encode(result))
 
 
 if __name__ == '__main__':
