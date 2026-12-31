@@ -12,6 +12,7 @@ schemas = ["context", "goal"]
 <<<<<<< previous-stack
 <<<<<<< previous-stack
 <<<<<<< previous-stack
+<<<<<<< previous-stack
 artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "terrain_test"]
 goals = ["separation", "standalone", "terrain", "revision"]
 ||||||| common-base
@@ -35,6 +36,13 @@ goals = ["separation", "standalone", "terrain", "revision", "planekey-observer",
 artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
 goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume"]
 >>>>>>> goal/resume
+||||||| common-base
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume"]
+=======
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health"]
+>>>>>>> goal/dependency-health
 
 [roles.reader]
 schemas = ["context"]
@@ -135,8 +143,8 @@ requires = ["revision"]
 
 [roles.observer-ci]
 observe_workspace = true
-artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version"]
-goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume"]
+artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version", "dependency_health", "dependency_health_test"]
+goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume", "dependency-health"]
 
 [artifacts.action]
 file = "action.yml"
@@ -174,3 +182,26 @@ release_predecessor = "observer-action"
 release_base_commit = "f4c7461103f77eb2acd1c2382b501f9f7157995e"
 artifacts = ["project", "client", "resume", "revision"]
 observe_artifacts = ["resume", "resume_test", "observer_test", "readme", "versioning", "action", "workflow", "client", "core", "project", "revision", "observer", "manifest", "version"]
+
+[artifacts.dependency_health]
+file = "goaltree_mcp/dependency_health.py"
+
+[artifacts.dependency_health_test]
+file = "tests/test_dependency_health.py"
+
+[dependency_health.goal_packages]
+standalone = ["pkg:pypi/jsonschema"]
+terrain = ["pkg:pypi/numpy"]
+dependency-health = ["pkg:pypi/jsonschema"]
+
+[goals.dependency-health]
+description = "Project read-only GitHub dependency evidence through the existing observer and Loom, with explicit package-to-goal links and source-state distinctions."
+status = "PARTIAL"
+requires = ["resume"]
+branch_version = "0.2.2.3"
+release_major = 2
+release_predecessor = "resume"
+release_base_commit = "1124152770f72c287b9bd5399c961e40f4fd6c07"
+branch_base_commit = "1124152770f72c287b9bd5399c961e40f4fd6c07"
+artifacts = ["dependency_health", "dependency_health_test", "observer", "project", "core", "graph"]
+observe_artifacts = ["dependency_health", "dependency_health_test", "observer", "project", "manifest", "version", "readme"]

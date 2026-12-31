@@ -9,6 +9,9 @@ from .core import IDENT, digest, obj
 def load_provider(name):
     if not IDENT.fullmatch(name):
         raise ValueError('Invalid observer name')
+    if name == 'github':
+        from .dependency_health import GitHubDependencyObserver
+        return GitHubDependencyObserver()
     matches = list(entry_points(group='goaltree.observers', name=name))
     if len(matches) != 1:
         raise ValueError('Install exactly one matching trusted observer provider')
@@ -26,11 +29,44 @@ def register(ctx, provider):
             raise ValueError('Invalid observation scope')
         ctx.observed[key] = items
     allowed = sorted(k for k,v in ctx.observed.items() if set(v) <= ctx.visible_artifacts)
+    implementation = None if not provider or provider == 'goaltree' else load_provider(provider)
+    scan = implementation if callable(implementation) else getattr(implementation, 'scan', None)
+
+    dependency_health = getattr(implementation, 'dependency_health', None)
+    if callable(dependency_health):
+        def query(since, goal_repository=None):
+            ctx.health_plan = None
+            ctx.project_state()
+            if getattr(ctx, 'dependency_health_map_source', None):
+                current = hashlib.sha256(ctx.file_bytes(ctx.dependency_health_map_source)).hexdigest()
+                if current != ctx.dependency_health_map_sha256:
+                    raise ValueError('Dependency-health goal map changed; reopen the session')
+            result = dependency_health(
+                since=since,
+                goal_repository=goal_repository,
+                goal_map=getattr(ctx, 'dependency_health_goal_map', None),
+                local_goals=getattr(ctx, 'local_dependency_goal_map', None),
+            )
+
+            if goal_repository:
+                from .dependency_health import planning_input
+                ctx.health_plan = planning_input(result, goal_repository, ctx.local_dependency_goal_map,
+                                                 ctx.config_sha256, ctx.config_sha256)
+            return result
+
+        ctx.add(
+            'dependency_health_query',
+            'Read owned-repository Dependabot, dependency graph, and linked PR check evidence. '
+            'Graph refreshes are never treated as security or project-test passes.',
+            obj({
+                'since': {'type': 'string', 'pattern': r'^\d{4}-\d{2}-\d{2}$'},
+                'goal_repository': {'type': 'string', 'maxLength': 253},
+            }, ('since',)),
+            query,
+        )
+
     if not provider or not allowed:
         return
-    # Public forks need no plugin or credentials. Reuse GoalTree's canonical
-    # digest over the already verified file hashes, without assigning a risk score.
-    scan = None if provider == 'goaltree' else load_provider(provider)
 
     def observe(commitment_id, suggestion=None):
         ctx.project_state()

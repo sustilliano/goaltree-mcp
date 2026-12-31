@@ -290,3 +290,80 @@ section describes the parent branch.
 Run `python tests/test_observer.py planekey` with the provider installed to
 exercise the local stdio gate in a disposable repository. No Bridge access,
 credentials or publication are needed.
+
+## Read-only GitHub dependency health
+
+The built-in `github` observer adds a `dependency_health_query` MCP tool while
+reusing the existing observer registration and role-scoped GoalTree context.
+It reads repositories owned by the authenticated account with recent pushes,
+Dependabot alerts, update PRs, dependency SBOMs, and Actions evidence. It has
+no GitHub write methods.
+
+```sh
+GH_TOKEN=... python -m goaltree_mcp \
+  --project project.toml --role maintainer --observer github
+```
+
+Use a read-only credential with the endpoint-appropriate repository access;
+pass it through the environment, never the manifest or query arguments. Call
+`dependency_health_query` with `{"since":"2026-11-01"}`. To apply the current
+manifest's local package-to-goal links to one owned repository, also provide
+`"goal_repository":"OWNER/REPOSITORY"`. The inventory query still reports all
+owned repositories in scope. Local package links are declared under
+`[dependency_health.goal_packages]` with canonical, versionless package URLs,
+for example `terrain = ["pkg:pypi/numpy"]`. Goal prerequisites then propagate
+to downstream goals; package-to-goal links are never guessed.
+
+For other repositories, a role-visible JSON artifact can provide the explicit
+goal map using `{"schema_version":1,"repositories":{"OWNER/REPOSITORY":{
+"source_url":"https://github.com/OWNER/REPOSITORY/project.toml",
+"source_sha256":"<64 lowercase hex characters>","goals":{"goal-id":{
+"requires":[],"dependency_packages":["pkg:pypi/package"],
+"artifacts":["src/file.py"],"status":"OPEN","description":"..."}}}}}`.
+Reference it using `[dependency_health] goal_map_artifact = "artifact-id"`.
+Include every prerequisite goal in that repository's mapping and allowlist the
+artifact for the querying role. Keep account-specific maps and findings in a
+private consumer project, not this public manifest.
+
+Each source reports its own state: `no_findings` means a successful empty
+endpoint response, while disabled alerts, inaccessible endpoints, and
+unavailable graph exports remain explicit. A successful but incomplete SBOM
+is `partial` and records packages without usable identifiers instead of
+silently dropping them. `dependency_health_state` is
+`verified_healthy` only when alerts are enabled and empty and an SBOM export is
+available; its basis explicitly does not claim project CI success.
+`project_ci` is assessed separately from check runs on the exact Dependabot PR
+head SHA. Dependabot checks and graph-refresh runs are excluded. A successful
+graph refresh is reported as inventory evidence only, never as a vulnerability
+scan or project test pass. The test `python tests/test_dependency_health.py`
+exercises these distinctions and verifies MCP registration.
+
+### Use dependency evidence in planning
+
+Run the query with `goal_repository` set to the repository described by
+this project's manifest. Then call `roadmap_start` in the same session.
+Its `dependency_health` section shows source coverage, graph refresh count,
+finding URLs and ranked goals. Each linked `commitment_context` has a
+`priority_input` in context mode. Route comparisons include priority inputs
+for explicitly referenced goals. A new query replaces this session input.
+
+Only open advisories and failing project checks tied to an open dependency
+PR's exact head can contribute. GoalTree rebuilds package links using visible
+local goals, follows prerequisites downstream and uses the highest score per
+goal. Duplicate IDs count once. Historical external maps supply context only.
+Coverage gaps and graph refreshes contribute zero. An empty ranking makes no
+health claim. Priorities leave Loom checks, acceptance and execution unchanged.
+
+For offline inspection, keep the query response in a private JSON file under
+`result`, alongside `captured_at` and `local_goal_manifest_sha256` from the
+original observation. Supply the reviewed file's SHA-256 at startup.
+
+```sh
+python -m goaltree_mcp --project project.toml --role maintainer --observer goaltree \
+  --health-snapshot OWNER/REPOSITORY "$PRIVATE_QUERY" "$FILE_SHA256"
+```
+
+Call `roadmap_start` with `{}`. This reads up to 2 MiB with no GitHub calls.
+The operator chooses the repository and authorizes the file for this role.
+A matching manifest produces a historical view. A changed manifest yields
+`STALE_GOAL_SOURCE` and no ranking. A file digest checks identity only.

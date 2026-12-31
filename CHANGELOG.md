@@ -1,3 +1,22 @@
+# [0.2.2.3.dev3] — Dependency evidence in planning
+
+- Attach deduplicated, linked security and CI findings to roadmap and route planning.
+- Keep coverage gaps and graph refreshes separate from actionable goal priority.
+- Replay a pinned historical query locally and withhold ranking on manifest drift.
+- Independent review remains pending.
+
+# [0.2.2.3.dev2] — Dependency alert compatibility
+
+- Treat an advisory without a patched version as actionable evidence instead of aborting the query.
+- Normalize GitHub pip alert identifiers to canonical PyPI package keys for existing goal links.
+- Independent local MCP review; live alert coverage and integration gate remain open.
+
+# [0.2.2.3.dev1] — Read-only dependency health development
+
+- Added a built-in GitHub dependency observer through the existing GoalTree observer and role-scoped Loom.
+- Distinguished alert coverage, graph availability, Dependabot PRs, exact-head project checks and graph refreshes; added explicit package-to-goal mapping and downstream prioritization.
+- No account-specific credentials, maps or findings are included. This development entry is not a release or a dependency/test pass.
+
 # [0.2.0] — RGANO-informed goal navigation
 
 Major goal: recover existing RGANO code-analysis operations as a planning input, not a separate reporting system. Consumer manifests remain project-owned. Almanac is not modified by this release.
