@@ -11,6 +11,7 @@ agent decide what to work on and verify the work without inventing success.
 - [Project manifest](project.toml) — a real example of roles, goals and artifacts.
 - [Apache-licensed portable schema and compatibility policy](schemas/README.md) — [component license scope](LICENSES.md); the rest of GoalTree is not relicensed.
 - [Optional model/other artifact retention](docs/release-retention.md) — bind selected files to the existing reviewed release; no automatic upload.
+- [Deployment-boundary checks and incident record](docs/deployment-boundary.md) — runtime refusal evidence for CI.
 - [Change history](CHANGELOG.md) — development versions and evidence limits.
 - [Local validation](#local-validation) — runnable regression fixtures.
 
@@ -46,7 +47,7 @@ fork's Actions settings and usage limits before enabling it.
 
 ## Run in a fork
 
-1. Include `goal/schema-neutrality` when forking (or select the matching revision of your choice). If GitHub offers to copy
+1. Include `goal/deployment-boundary` when forking (or select the matching revision of your choice). If GitHub offers to copy
    only the default branch, clear that checkbox. Choose this branch as the
    fork's default or bring the files into your fork's default branch for
    the **Run workflow** button.
@@ -93,12 +94,19 @@ After a trusted checkout, use `uses: ./` in this fork or reference
 `OWNER/REPOSITORY@FULL_COMMIT_SHA` from another repository. The Linux
 composite action in `action.yml` accepts `manifest`, `role`, `goal` and
 `expected-workspace-hash`. It returns `workspace-hash`, `observation-hash`
-`files-scanned`, `observed-sha` and `receipt-sha256`. The composite Action
+`files-scanned`, `observed-sha`, `deployment-boundary-sha256` and `receipt-sha256`. The composite Action
 defaults to the original `observer-action` goal. Set `goal: resume` for this
 branch's sample scope. Give the job only `contents: read` and disable persisted
 checkout credentials. Run only trusted workflow and Action revisions.
 
-The client calls `commitment_context` and `workspace_observe` over stdio.
+The Action starts a restricted stdio deployment of the same engine. It
+registers only `commitment_context`, `workspace_observe` and `artifact_read`.
+It refuses roles with branch or release authority. The client verifies the
+live tool catalog and root mode and directly probes seven denied operations
+before emitting an observation or deployment-boundary receipt. The child
+receives an allowlisted process environment, not inherited service credentials.
+See [deployment boundaries](docs/deployment-boundary.md). The regular local
+developer MCP is unchanged.
 Incomplete declared prerequisites or local checks fail the job. The built-in
 `goaltree` provider uses GoalTree's canonical digest of relative paths and
 content hashes. Its risk score is unassessed. Its receipts differ from the

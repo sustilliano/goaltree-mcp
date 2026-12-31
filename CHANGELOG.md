@@ -1,3 +1,10 @@
+# [0.2.2.7.dev1] — Action deployment boundary
+
+- Record the October 2026 Google MCP Toolbox fail-closed proposal and December ASF Syncope public demo incident as separate evidence for default-deny deployment controls.
+- Reuse the existing scoped local server inside the Action, but register only three read-only tools and refuse branch/release roles. No caller-selectable provider, filesystem root override, goal contract or inherited credential environment.
+- Verify the actual tool list and role/root context; exercise seven directly refused operations before issuing a boundary receipt linked to the workspace observation and checkout digest. Add deployment-scope regressions. This is local CI process evidence, not remote production attestation.
+- Existing developer MCP, Apache schema grant and acceptance authority unchanged. Hosted Actions run and independent review are not claimed.
+
 # [0.2.2.6.dev1] — Vendor-neutral schema contract
 
 - Apply Apache-2.0 only to the portable schema definitions and consumer examples, with component license texts and an explicit scope index. Other components and private implementations are not relicensed.
