@@ -7,7 +7,7 @@ fork's Actions settings and usage limits before enabling it.
 
 ## Run in a fork
 
-1. Include `goal/observer-action` when forking. If GitHub offers to copy
+1. Include `goal/resume` when forking. If GitHub offers to copy
    only the default branch, clear that checkbox. Choose this branch as the
    fork's default or bring the files into your fork's default branch for
    the **Run workflow** button.
@@ -18,12 +18,14 @@ fork's Actions settings and usage limits before enabling it.
    variables → Actions → Variables** you can set `GOALTREE_MANIFEST`,
    `GOALTREE_ROLE`, `GOALTREE_GOAL` and `GOALTREE_EXPECTED_HASH`. Run inputs
    override these variables. Defaults are `project.toml`, `observer-ci`,
-   `observer-action` and no expected hash. Do not put secrets in inputs.
+   `resume` and no expected hash. Do not put secrets in inputs.
 4. To detect a change, review the first run and set the expected hash to its
    workspace hash. Subsequent mismatches fail the job. The sample workflow
-   also runs on pushes changing the root manifest, workflow, action definition
-   or client. Edit its `paths` filter to include your own config and watched
-   files if you want automatic checks when those files change.
+   runs on every branch push containing this workflow. It compares the
+   observed checkout SHA with the live branch tip and fails on a stale or
+   unavailable tip. A green run applies only to its recorded commit at the
+   time of that check. Manual dispatch requires the workflow on the default
+   branch. This project's main branch does not yet include it.
 
 For a small custom scope save this example as `my-observer.toml` at the root
 and set the manifest input to that name. Paths are relative to the manifest.
@@ -35,13 +37,13 @@ version = "1.0.0"
 
 [roles.observer-ci]
 observe_workspace = true
-goals = ["observer-action"]
+goals = ["resume"]
 artifacts = ["docs"]
 
 [artifacts.docs]
 file = "README.md"
 
-[goals.observer-action]
+[goals.resume]
 description = "Check the documentation"
 observe_artifacts = ["docs"]
 ```
@@ -52,7 +54,9 @@ After a trusted checkout, use `uses: ./` in this fork or reference
 `OWNER/REPOSITORY@FULL_COMMIT_SHA` from another repository. The Linux
 composite action in `action.yml` accepts `manifest`, `role`, `goal` and
 `expected-workspace-hash`. It returns `workspace-hash`, `observation-hash`
-and `files-scanned`. Give the job only `contents: read` and disable persisted
+`files-scanned`, `observed-sha` and `receipt-sha256`. The composite Action
+defaults to the original `observer-action` goal. Set `goal: resume` for this
+branch's sample scope. Give the job only `contents: read` and disable persisted
 checkout credentials. Run only trusted workflow and Action revisions.
 
 The client calls `commitment_context` and `workspace_observe` over stdio.
@@ -60,8 +64,36 @@ Incomplete declared prerequisites or local checks fail the job. The built-in
 `goaltree` provider uses GoalTree's canonical digest of relative paths and
 content hashes. Its risk score is unassessed. Its receipts differ from the
 optional private PlaneKey scanner's receipts. Compare baselines from the same
-provider. The client outputs only digests and a count. It cannot approve
+provider. The client outputs digests, commit identity and a count. It cannot approve
 goals, sign reports, deploy, submit to Bridge or commit changes.
+
+## Inspect a checkpoint after a restart
+
+Keep the full `goal_release` JSON in a separate private Git repository.
+Obtain its exact Git commit and canonical `snapshot_sha256` from a trusted
+reviewer. Use fresh full clones with the candidate goal branch checked out.
+Start this version of the server from a trusted installation or checkout.
+
+```sh
+python -m goaltree_mcp --project "$CANDIDATE/project.toml" \
+  --role maintainer --observer goaltree \
+  --resume-from "$EVIDENCE_REPO" "$EVIDENCE_COMMIT" "$SNAPSHOT_PATH" "$SNAPSHOT_SHA256"
+```
+
+Call `goal_resume_preview` with `{}`. The operator supplies all four pins at
+startup. The path is relative to the evidence repository. The server reads
+the committed Git object even if the working file changes. Keep private
+snapshots and paths out of public workflow inputs and logs.
+
+The preview supports completed, versioned observation routes ending in one
+existing-branch checkpoint pending review. It verifies the route and contract,
+rechecks scoped files, Loom inputs, prerequisites, base, dependency refs and
+candidate diff, and compares the recorded tip to HEAD and the fetched origin.
+`CURRENT_AT_FETCH` describes the local clone's last fetch. Refresh the clone
+before relying on it. Missing or changed evidence returns `HELD`. A matching
+record returns `PREVIEW_ONLY` with the historical checkpoint and no authority.
+Review the current inputs and start a new worktree-bound contract separately.
+The digest cannot authenticate a reviewer or restore approvals.
 
 Original project by [sustilliano](https://github.com/sustilliano).
 

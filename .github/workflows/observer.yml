@@ -15,15 +15,12 @@ on:
         description: Optional workspace SHA-256 (blank uses repository settings)
         type: string
   push:
-    paths:
-      - project.toml
-      - action.yml
-      - scripts/observe.py
-      - .github/workflows/observer.yml
+    branches: ['**']
 permissions:
   contents: read
 jobs:
   observe:
+    if: github.event.deleted != true
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -32,8 +29,25 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./
+        id: scan
         with:
           manifest: ${{ inputs.manifest || vars.GOALTREE_MANIFEST || 'project.toml' }}
           role: ${{ inputs.role || vars.GOALTREE_ROLE || 'observer-ci' }}
-          goal: ${{ inputs.goal || vars.GOALTREE_GOAL || 'observer-action' }}
+          goal: ${{ inputs.goal || vars.GOALTREE_GOAL || 'resume' }}
           expected-workspace-hash: ${{ inputs.expected || vars.GOALTREE_EXPECTED_HASH }}
+
+      - name: Compare observed commit to current GitHub branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OBSERVED: ${{ steps.scan.outputs.observed-sha }}
+          RECEIPT: ${{ steps.scan.outputs.receipt-sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/* && "$OBSERVED" == "$GITHUB_SHA" ]]
+          encoded="$(python -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["GITHUB_REF_NAME"],safe="/"))')"
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq '.object.sha')" || tip=unknown
+          status=CURRENT_AT_CHECK
+          if [[ "$tip" != "$OBSERVED" ]]; then status=STALE_OR_UNVERIFIED; fi
+          printf '%s observed=%s tip=%s receipt=%s\n' "$status" "$OBSERVED" "$tip" "$RECEIPT" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$status" == CURRENT_AT_CHECK ]]

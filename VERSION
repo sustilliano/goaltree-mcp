@@ -1,6 +1,7 @@
 <<<<<<< previous-stack
 <<<<<<< previous-stack
 <<<<<<< previous-stack
+<<<<<<< previous-stack
 0.2.3.0.dev1
 ||||||| common-base
 0.2.1.0.dev6
@@ -17,3 +18,8 @@
 =======
 0.2.2.1.dev2
 >>>>>>> goal/observer-action
+||||||| common-base
+0.2.2.1.dev2
+=======
+0.2.2.2.dev4
+>>>>>>> goal/resume
