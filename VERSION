@@ -3,6 +3,7 @@
 <<<<<<< previous-stack
 <<<<<<< previous-stack
 <<<<<<< previous-stack
+<<<<<<< previous-stack
 0.2.3.0.dev1
 ||||||| common-base
 0.2.1.0.dev6
@@ -29,3 +30,8 @@
 =======
 0.2.2.3.dev3
 >>>>>>> goal/dependency-health
+||||||| common-base
+0.2.2.3.dev3
+=======
+0.2.2.4.dev3
+>>>>>>> goal/access-boundary

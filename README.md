@@ -1,4 +1,41 @@
-# GoalTree workspace observer for GitHub Actions
+# GoalTree MCP
+
+**A project-independent development navigation and evidence service.** GoalTree
+connects goals, prerequisites, role-scoped context, approved checkpoints,
+branch versions and independent review through MCP. It helps a developer or
+agent decide what to work on and verify the work without inventing success.
+
+- [Start here: complete how-to guide](docs/how-to-use.md) — installation,
+  MCP connection, your first goal, consumer manifests, Loom and RGANO,
+  tool reference, version gates, review and troubleshooting.
+- [Project manifest](project.toml) — a real example of roles, goals and artifacts.
+- [Change history](CHANGELOG.md) — development versions and evidence limits.
+- [Local validation](#local-validation) — runnable regression fixtures.
+
+This is the access-boundary development branch, not a merged release.
+The server normally runs locally over stdio; the GitHub Action is a separate,
+finite read-only observer. No paid service or remote server is required for
+local use. The consumer owns the project and its acceptance criteria.
+
+## Quick start
+
+With Python 3.11+ and the package dependencies installed:
+
+```sh
+python -m pip install .
+python -m goaltree_mcp --project project.toml --role maintainer --observer goaltree
+```
+
+Register that command in an MCP-compatible host and call `roadmap_start` with
+`{}`. See the [walkthrough](docs/how-to-use.md#5-from-proposal-to-actual-checkpoints)
+for an actual read-only goal contract and checkpoint sequence.
+
+The sections below are the detailed implementation reference, including examples
+from earlier branches. For new installations use this branch's current version
+and actual tool schemas rather than treating historical example versions as
+current release approvals.
+
+## GitHub Actions workspace observer
 
 Run a read-only observation in your own fork. The public Action needs no
 PlaneKey account, private repository, server, deployment or secrets. It uses
@@ -7,7 +44,7 @@ fork's Actions settings and usage limits before enabling it.
 
 ## Run in a fork
 
-1. Include `goal/resume` when forking. If GitHub offers to copy
+1. Include `goal/access-boundary` when forking (or select the matching revision of your choice). If GitHub offers to copy
    only the default branch, clear that checkbox. Choose this branch as the
    fork's default or bring the files into your fork's default branch for
    the **Run workflow** button.
@@ -116,7 +153,7 @@ verified count. Development bumps never satisfy acceptance or publish releases.
 
 ## Run locally
 
-Requires Python 3.11+, `jsonschema>=4.18,<5`, and `numpy>=1.24,<3`. From this extracted directory, either install into a local environment (`python -m pip install .`) or run `python -m goaltree_mcp --project project.toml --role maintainer` directly if jsonschema is already available. Register that command and its arguments as a **stdio** MCP server in your compatible agent host; set its working directory or use absolute project paths. MCP messages occupy stdout; diagnostics go to stderr. No web service or camera hardware is needed.
+Requires Python 3.11+, `jsonschema>=4.18,<5`, and `numpy>=1.24,<3`. From this extracted directory, either install into a local environment (`python -m pip install .`) or run `python -m goaltree_mcp --project project.toml --role maintainer` directly if jsonschema and NumPy are already available. Register that command and its arguments as a **stdio** MCP server in your compatible agent host; set its working directory or use absolute project paths. MCP messages occupy stdout; diagnostics go to stderr. No web service or camera hardware is needed.
 
 `project.toml` in this source distribution is a real example for the GoalTree project itself. Replace it with a manifest in your own project. It names version and changelog files, role-visible artifacts, self-contained Draft 2020-12 JSON Schemas, and roadmap goals with prerequisite edges. Only explicitly permitted files are readable. Example project schemas demonstrate the manifest format; they do not replace your application schemas. Ingest additional schemas in a session with `schema_ingest`, and validate documents with `schema_validate` or `project_schema_validate`. The bounded schema bridge currently requires dereferenced schemas and refuses regex and dynamic/external references.
 
@@ -131,6 +168,35 @@ Read-only consumers may omit release planning. Branch preparation requires
 The engine exports a snapshot for independent review. Publication stays outside MCP.
 
 ## Boundaries
+
+The standalone server takes its initial project access only from the trusted
+operator's `--project PATH` and selected role. The manifest's canonical parent
+is the project directory; an optional `--workspace-root PATH` places it under a
+separate enclosing workspace ceiling. A manifest at a filesystem or volume
+root is rejected unless the operator deliberately supplies
+`--allow-filesystem-root` at launch. That flag never enlarges the artifact
+allowlist, roles, branching privileges, or approved checkpoint arguments. It
+cannot be set by a manifest or MCP caller. GitHub Actions deliberately do not
+expose that override and bind the child process to the runner workspace.
+
+Project reads use the directory identity established at startup, reject
+symlinks/unsafe components and non-regular files, and read at most the declared
+byte budget. POSIX opens each directory and file relative to verified directory
+descriptors with no-follow flags; Windows checks the opened handle's final
+path before reading, additionally rejecting reparse points and device aliases.
+Platforms without either mechanism refuse access. The Windows implementation
+requires independent native Windows verification; Linux descriptor-relative
+and stdio tests are the current evidence. Contract, historical dependency
+snapshot and review inputs explicitly chosen at startup can reside separately
+and are bounded as individual reads, not grants to browse their directories.
+The role context identifies the file-access backend and root-override state.
+
+This does not grant a role authority over arbitrary files. It is also not
+production filesystem isolation: hard links, mounts, mutable file contents,
+trusted Git metadata, operator-installed providers, and the host process's OS
+permissions remain separate concerns. Review remains an operator-only action;
+no write or external command tool is added by this goal.
+
 
 Goal/session state and ad-hoc schemas currently remain in memory. Restarting does not resume checkpoint state. This is a local MCP service, not an OS sandbox or automatic code editor, and tool-returned observations are not independent evidence of correctness. Clients still own tool registration; this service cannot force a host model to use it before other host tools. The provided transport is the extracted stdio implementation, not a claim of official SDK certification. This is publicly viewable development-candidate source, not a package-registry publication; distribution licensing has not been selected by the owner.
 
@@ -367,3 +433,20 @@ Call `roadmap_start` with `{}`. This reads up to 2 MiB with no GitHub calls.
 The operator chooses the repository and authorizes the file for this role.
 A matching manifest produces a historical view. A changed manifest yields
 `STALE_GOAL_SOURCE` and no ranking. A file digest checks identity only.
+
+## Local validation
+
+From the source root, with dependencies installed, run:
+
+```sh
+python tests/test_revision.py
+python tests/test_observer.py goaltree
+python tests/test_resume.py
+python tests/test_dependency_health.py
+python tests/test_action.py
+python -m unittest discover -s tests -p test_access_boundary.py
+```
+
+These exercise disposable local fixtures and stdio. The optional PlaneKey
+provider needs its own trusted installation; live GitHub dependency evidence
+and Windows native file-handle verification are separate from these tests.

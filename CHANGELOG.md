@@ -1,3 +1,20 @@
+# [0.2.2.4.dev3] — First-run documentation corrections
+
+- Provide direct PowerShell virtual-environment startup commands without changing execution policies. Native Windows verification remains pending.
+- Complete the MCP 2025-06-18 initialize example and document the response/notification order. No runtime or release-gate changes.
+
+# [0.2.2.4.dev2] — Operator and developer documentation
+
+- Add a complete [how-to guide](docs/how-to-use.md), including installation, role-scoped consumer setup, a read-only goal contract, checkpoint operation, Loom and RGANO boundaries, complete tool inventory, branch versions, independent review, recovery and troubleshooting.
+- Reorganize the README entry point and retain the earlier implementation reference. Documentation-only development commit; no gate or authority changes.
+
+# [0.2.2.4.dev1] — Confined project access
+
+- Require a distinct operator-only flag for filesystem-wide project roots and support an optional enclosing workspace ceiling. The GitHub Action always supplies its workspace and never enables the override.
+- Use canonical directory identity and bounded, regular-file-only descriptor-relative reads on POSIX; on Windows check the final opened handle path before reading. Keep role allowlists and existing release gates intact.
+- Bound explicitly selected contract, dependency snapshot and review-input reads independently; resume stays a read-only pinned Git preview.
+- Repair the observer-ci manifest scope by adding the already-required graph source artifact; no new role privilege or private data. Add eight synthetic and real-manifest/stdio regressions for workspace ceiling, root policy, role restrictions, symlink replacement and non-regular files. Windows runtime and independent review are not claimed.
+
 # [0.2.2.3.dev3] — Dependency evidence in planning
 
 - Attach deduplicated, linked security and CI findings to roadmap and route planning.

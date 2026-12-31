@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from . import observer
+from .access import checked_root
 from .core import Goal, digest, obj
 from .revision import Repository
 from .versioning import goal_release_snapshot, release_base
@@ -23,7 +24,7 @@ def register(ctx, directory, commit, path, checksum):
         out = dict(state='HELD', authorization='NONE', evidence_commit=commit,
                    snapshot_sha256=checksum, blockers=[])
         try:
-            repo = Repository(Path(directory).resolve(strict=True))
+            repo = Repository(checked_root(directory, allow_filesystem_root=ctx.files.root_override))
             snapshot = json.loads(repo.blob(commit, path))
             inspect(ctx, snapshot, out)
         except Exception:

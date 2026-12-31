@@ -13,6 +13,7 @@ schemas = ["context", "goal"]
 <<<<<<< previous-stack
 <<<<<<< previous-stack
 <<<<<<< previous-stack
+<<<<<<< previous-stack
 artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "terrain_test"]
 goals = ["separation", "standalone", "terrain", "revision"]
 ||||||| common-base
@@ -43,6 +44,13 @@ goals = ["separation", "standalone", "terrain", "revision", "planekey-observer",
 artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test"]
 goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health"]
 >>>>>>> goal/dependency-health
+||||||| common-base
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health"]
+=======
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary"]
+>>>>>>> goal/access-boundary
 
 [roles.reader]
 schemas = ["context"]
@@ -143,8 +151,8 @@ requires = ["revision"]
 
 [roles.observer-ci]
 observe_workspace = true
-artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version", "dependency_health", "dependency_health_test"]
-goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume", "dependency-health"]
+artifacts = ["resume", "resume_test", "observer_test", "core", "project", "revision", "versioning", "review", "observer", "workflow", "action", "client", "manifest", "action_test", "readme", "version", "dependency_health", "dependency_health_test", "access", "access_test", "graph"]
+goals = ["separation", "standalone", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary"]
 
 [artifacts.action]
 file = "action.yml"
@@ -205,3 +213,22 @@ release_base_commit = "1124152770f72c287b9bd5399c961e40f4fd6c07"
 branch_base_commit = "1124152770f72c287b9bd5399c961e40f4fd6c07"
 artifacts = ["dependency_health", "dependency_health_test", "observer", "project", "core", "graph"]
 observe_artifacts = ["dependency_health", "dependency_health_test", "observer", "project", "manifest", "version", "readme"]
+
+
+[artifacts.access]
+file = "goaltree_mcp/access.py"
+
+[artifacts.access_test]
+file = "tests/test_access_boundary.py"
+
+[goals.access-boundary]
+description = "Keep operator-selected workspace roots explicit and bound manifest, artifact and observer reads to the authorized file handles; retain role and release checks."
+status = "PARTIAL"
+requires = ["dependency-health"]
+branch_version = "0.2.2.4"
+release_major = 2
+release_predecessor = "dependency-health"
+release_base_commit = "83354fb43e0775ceb5d85271a5605ffe6f4d880f"
+branch_base_commit = "83354fb43e0775ceb5d85271a5605ffe6f4d880f"
+artifacts = ["access", "access_test", "project", "resume", "review", "client", "observer"]
+observe_artifacts = ["access", "access_test", "project", "resume", "review", "client", "observer", "manifest", "version"]
