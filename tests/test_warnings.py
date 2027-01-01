@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from goaltree_mcp.warnings import SCHEMA, normalize_cargo
+from goaltree_mcp.warnings import SCHEMA, normalize_cargo, warning_snapshot
 from goaltree_mcp.project import ProjectContext
 from test_terrain import session, proposal
 
@@ -132,6 +132,53 @@ status = "CLOSED"
         self.assertEqual({d['path'] for d in run['diagnostics']},set(sources))
         self.assertFalse(normalize_cargo('drm',sources,b'')['success'])
 
+
+    def test_distinct_cargo_occurrences_and_grouped_primary_spans(self):
+        sources = {'layout.rs':'a'*64,'Cargo.toml':'b'*64}
+        def diagnostic(fn, identifier, line, other_span=False):
+            text = '    fn '+fn+'(&self, width: u32, height: u32) {}'
+            start = text.index(identifier)+1
+            first = {'is_primary':True,'file_name':'layout.rs','line_start':line,
+                     'column_start':start,'column_end':start+len(identifier),
+                     'text':[{'text':text,'highlight_start':start,
+                              'highlight_end':start+len(identifier)}]}
+            spans = [first]
+            if other_span:
+                spans.append(dict(first,line_start=line+1,column_start=start+1))
+            return {'reason':'compiler-message','message':{'level':'warning',
+                'code':{'code':'unused_variables'},'message':'unused variable: `'+identifier+'`',
+                'spans':spans}}
+        raw = [diagnostic(fn,name,line) for fn,line in
+               [('auto_placement',67),('cascade_placement',95)]
+               for name in ['width','height']]
+        # Duplicate raw record and multi-primary warning on the same source.
+        grouped = diagnostic('grouped','width',101,other_span=True)
+        raw += [raw[0], grouped, grouped]
+        # No semantic excerpt: exact span position distinguishes occurrences.
+        for line in (150,170):
+            raw.append({'reason':'compiler-message','message':{'level':'warning',
+                'code':{'code':'dead_code'}, 'message':'same warning message',
+                'spans':[{'is_primary':True,'file_name':'layout.rs','line_start':line,
+                          'column_start':4,'column_end':9}]}})
+        raw.append({'reason':'build-finished','success':True})
+        jsonl = b'\n'.join(json.dumps(row).encode() for row in raw)
+        stderr = b'warning: unused manifest key\n --> Cargo.toml:2:3\n'*2
+        runs = [normalize_cargo(name,sources,jsonl,stderr) for name in ('drm','wayland')]
+        self.assertTrue(all(r['success'] for r in runs))
+        self.assertEqual(len(runs[0]['diagnostics']),8)
+        self.assertEqual(len({(d['path'],d['code'],d['symbol']) for d in runs[0]['diagnostics']}),8)
+        self.assertEqual(runs[0]['diagnostics'],runs[1]['diagnostics'])
+        semantic = {d['symbol'].rsplit(':',1)[0] for d in runs[0]['diagnostics']}
+        self.assertTrue({'auto_placement::width','auto_placement::height',
+                         'cascade_placement::width','cascade_placement::height'} <= semantic)
+        data = json.dumps({'schema':SCHEMA,'runs':runs}).encode()
+        config = {'layout':{'artifact':'receipt','path':'receipt.json','readable':True,
+                            'runs':['drm','wayland'],'sources':['layout.rs','Cargo.toml']}}
+        # Hash binding intentionally stale here; warning TODOs are still retained.
+        report,todos = warning_snapshot(config,lambda path,_:data if path=='receipt.json' else b'file')
+        self.assertEqual(report['layout']['state'],'UNKNOWN')
+        self.assertEqual(len([t for t in todos.values() if t['kind']=='compiler-warning']),8)
+        self.assertEqual(len([t for t in todos.values() if t['kind']=='warning-evidence']),1)
 
 if __name__ == '__main__':
     unittest.main()

@@ -195,6 +195,44 @@ def warning_snapshot(config, read):
     return reports, todos
 
 
+def _cargo_occurrence(spans):
+    """One primary-span group is one logical diagnostic per source file.
+
+    Prefer a function + highlighted identifier from the compiler-provided
+    source excerpt. When no semantic context is provided, the exact ordered
+    span group identifies this occurrence. Never open source from a log.
+    """
+    locations = sorted({(span['line_start'], span.get('column_start', 0),
+                         span.get('line_end', span['line_start']),
+                         span.get('column_end', span.get('column_start', 0)))
+                        for span in spans})
+    context = set()
+    for span in spans:
+        for row in span.get('text', []):
+            text = row.get('text', '')
+            fn = re.search(r'\bfn\s+((?:r#)?[A-Za-z_][A-Za-z0-9_]*)\s*(?:[<(])', text)
+            if not fn:
+                continue
+            start, end = row.get('highlight_start'), row.get('highlight_end')
+            if (type(start) is int and type(end) is int
+                    and 1 <= start < end <= len(text)+1):
+                identifier = text[start-1:end-1]
+                if re.fullmatch(r'(?:r#)?[A-Za-z_][A-Za-z0-9_]*', identifier):
+                    context.add(fn.group(1) + '::' + identifier)
+    semantic = '+'.join(sorted(context)) if len(context) == 1 else None
+    return locations, semantic
+
+
+def _cargo_symbol(message, locations, semantic=None):
+    message_id = _digest(message)[:12]
+    if semantic and len(semantic) <= 200:
+        return semantic + ':' + message_id
+    # The exact source position is necessary for diagnostics that provide no
+    # enclosing symbol. It can change with line movement, but cannot silently
+    # merge distinct occurrences or invent a semantic identity.
+    return 'span:' + _digest(locations)[:24] + ':' + message_id
+
+
 def normalize_cargo(run_id, source_hashes, jsonl, stderr=b''):
     """Normalize Cargo --message-format=json and manifest warnings from stderr.
 
@@ -205,6 +243,7 @@ def normalize_cargo(run_id, source_hashes, jsonl, stderr=b''):
     if not isinstance(jsonl, bytes) or not isinstance(stderr, bytes):
         raise ValueError('Compiler logs must be bytes')
     diagnostics = []
+    occurrences = {}
     finished = []
     for line in jsonl.splitlines():
         if not line.strip():
@@ -220,11 +259,29 @@ def normalize_cargo(run_id, source_hashes, jsonl, stderr=b''):
         code = (msg.get('code') or {}).get('code') or 'cargo-warning'
         message = ' '.join(msg['message'].split())
         spans = msg.get('spans', [])
+        grouped = {}
         for span in ([x for x in spans if x.get('is_primary')] or spans):
             path = span['file_name'].removeprefix('./')
             if path in source_hashes:
-                diagnostics.append({'path': path, 'code': code, 'message': message,
-                                    'line': span['line_start']})
+                grouped.setdefault(path, []).append(span)
+        for path, primary in grouped.items():
+            locations, semantic = _cargo_occurrence(primary)
+            # Identical raw records, replayed in the same log, collapse here.
+            # Distinct primary spans with identical messages remain separate.
+            key = (path, code, message, tuple(locations))
+            occurrences[key] = (locations, semantic)
+    # Identical semantic names can occur in distinct impls/scopes. Keep every
+    # known distinct occurrence instead of collapsing across repeated names.
+    groups = {}
+    for (path, code, message, _), (locations, semantic) in occurrences.items():
+        symbol = _cargo_symbol(message, locations, semantic)
+        groups.setdefault((path, code, symbol), []).append(locations)
+    for (path, code, message, _), (locations, semantic) in sorted(occurrences.items()):
+        symbol = _cargo_symbol(message, locations, semantic)
+        if len(groups[path, code, symbol]) > 1:
+            symbol = _cargo_symbol(message, locations)
+        diagnostics.append({'path': path, 'code': code, 'message': message,
+                            'symbol': symbol, 'line': locations[0][0]})
     # Cargo emits manifest lints to stderr, outside the JSONL diagnostic stream.
     # Associate only warning blocks with an exact source location; do not turn
     # global compiler summaries into guessed file warnings.
@@ -232,11 +289,15 @@ def normalize_cargo(run_id, source_hashes, jsonl, stderr=b''):
     for line in stderr.decode('utf-8', errors='strict').splitlines():
         if line.startswith('warning:'):
             warning = ' '.join(line.removeprefix('warning:').split())
-        elif warning and (match := re.match(r'\s*-->\s+(.+?):([0-9]+):[0-9]+\s*$', line)):
+        elif warning and (match := re.match(r'\s*-->\s+(.+?):([0-9]+):([0-9]+)\s*$', line)):
             path = match.group(1).removeprefix('./')
             if path in source_hashes:
-                diagnostics.append({'path': path, 'code': 'cargo-manifest-warning',
-                                    'message': warning, 'line': int(match.group(2))})
+                manifest_line = int(match.group(2))
+                symbol = _cargo_symbol(warning, [(manifest_line, int(match.group(3)))])
+                item = {'path': path, 'code': 'cargo-manifest-warning',
+                        'message': warning, 'symbol': symbol, 'line': manifest_line}
+                if item not in diagnostics:
+                    diagnostics.append(item)
             warning = None
         elif line and not line.startswith((' ', '\t')):
             warning = None

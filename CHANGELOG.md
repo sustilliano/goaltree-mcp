@@ -1,3 +1,8 @@
+# [0.2.3.1.dev2] — Distinct Cargo warning occurrences
+
+- Normalize each compiler diagnostic to one warning per affected source file; duplicate raw records do not inflate todos, and identical warning messages at distinct occurrences no longer collapse.
+- Prefer the function and highlighted identifier from compiler-provided source snippets; fall back to exact span identity where semantic context is unavailable. Distinguish same semantic names at multiple observed locations rather than guessing.
+
 # [0.2.3.1.dev1] — Source-scoped warning prerequisites
 
 - Reconcile unresolved combined-branch conflict markers against the verified policy-evaluation parent while retaining the terrain implementation and goal-specific route context.
