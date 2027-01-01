@@ -9,80 +9,8 @@ prepare_branches = true
 observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-<<<<<<< previous-stack
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "terrain_test"]
-goals = ["separation", "standalone", "terrain", "revision"]
-||||||| common-base
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version"]
-goals = ["separation", "standalone", "terrain", "revision"]
-=======
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer"]
->>>>>>> goal/planekey-observer
-||||||| common-base
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer"]
-=======
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action"]
->>>>>>> goal/observer-action
-||||||| common-base
-artifacts = ["changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action"]
-=======
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume"]
->>>>>>> goal/resume
-||||||| common-base
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume"]
-=======
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health"]
->>>>>>> goal/dependency-health
-||||||| common-base
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health"]
-=======
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary"]
->>>>>>> goal/access-boundary
-||||||| common-base
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary"]
-=======
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention"]
->>>>>>> goal/release-retention
-||||||| common-base
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention"]
-=======
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality"]
->>>>>>> goal/schema-neutrality
-||||||| common-base
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality"]
-=======
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary"]
->>>>>>> goal/deployment-boundary
-||||||| common-base
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary"]
-=======
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc", "policy_engine", "policy_test", "policy_doc"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary", "policy-evaluation"]
->>>>>>> goal/policy-evaluation
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc", "policy_engine", "policy_test", "policy_doc", "terrain_test", "warnings", "warning_test", "warning_doc"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary", "policy-evaluation", "warning-prerequisites"]
 
 [roles.reader]
 schemas = ["context"]
@@ -125,8 +53,6 @@ file = "goaltree_mcp/graph.py"
 file = "goaltree_mcp/versioning.py"
 [artifacts.rgano]
 file = "goaltree_mcp/rgano.py"
-[artifacts.terrain_test]
-file = "tests/test_terrain.py"
 [goals.terrain]
 branch_version = "0.2.3.0"
 branch_base_commit = "e613c37110f4ab9bee048bfdac1016fcec52cfb3"
@@ -342,3 +268,23 @@ branch_base_commit = "462759d94134abf83ff214271eed8c1a242bf886"
 artifacts = ["policy_engine", "observer", "core", "policy_test"]
 observe_artifacts = ["policy_engine", "observer", "core", "policy_test"]
 policy_evaluate = true
+
+[artifacts.terrain_test]
+file = "tests/test_terrain.py"
+
+[artifacts.warnings]
+file = "goaltree_mcp/warnings.py"
+
+[artifacts.warning_test]
+file = "tests/test_warnings.py"
+
+[artifacts.warning_doc]
+file = "docs/warning-prerequisites.md"
+
+[goals.warning-prerequisites]
+description = "Source-scoped warning receipts produce actionable prerequisite todos and gate goal closure."
+status = "OPEN"
+branch_version = "0.2.3.1"
+branch_base_commit = "fdf0efa79035b1e831af6ed1363c66fce55c000e"
+requires = ["policy-evaluation", "terrain"]
+artifacts = ["core", "project", "warnings", "warning_test"]

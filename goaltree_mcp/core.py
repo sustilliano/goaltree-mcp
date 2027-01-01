@@ -159,13 +159,7 @@ class Goal:
         return goal_release_snapshot(self.release_base,self.contract,status)
 
     def compare(self):
-<<<<<<< previous-stack
-        return {'terrain':self.context.goal_planning_context(self.contract['goal'], list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
-||||||| common-base
-        return {'terrain':self.context.planning_context(list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
-=======
         return {'terrain':self.context.goal_planning_context(self.contract['goal'],list(self.plans.values())), 'release_tree':self.release_tree,'contract_sha256':self.sha,'alternatives':[self.summarize(p) for p in self.plans.values()],'active_route':{'id':self.selected,'effective_dependencies':self.graph(),'discovered_subgoals':len(self.subgoals),'remaining_known_dispatches':sum(s['status']=='WAITING' for s in self.steps.values()),'unresolved_dependencies':len(self.unresolved),'remaining_actions':self.contract['max_actions']-self.used} if self.selected else None,'basis':'Static alternatives and observed active dependency graph only; further discovered prerequisites, actual outcomes and elapsed costs remain unknown. No automatic selection.'}
->>>>>>> goal/policy-evaluation
 
     def customize(self,mode,route_id,description,tradeoffs,picks=None,steps=None,register=False):
         self.expire()
@@ -254,7 +248,18 @@ class Goal:
             ready=[k for k in dependency_order(self.graph()) if self.steps[k]['status']=='WAITING' and not missing_prerequisites(self.nodes[k]['after'],satisfied)]
         if incident: ready=[k for k in ready if k==incident.get('recovery_node')]
         children={k:{**v,'parents':sorted(p for p,step in self.nodes.items() if k in step['after']), 'requires':list(self.nodes[k]['after']), 'status':self.steps[k]['status']} for k,v in self.subgoals.items()}
-        return {'goal':self.contract['goal'],'contract_sha256':self.sha,'state':self.state,'selected':self.selected,'selected_route_sha256':digest(self.plans[self.selected]) if self.selected else None,'selection_reason':self.reason,'hold_reason':self.hold_reason,'remaining_actions':self.contract['max_actions']-self.used,'remaining_seconds':max(0,int(self.contract['max_elapsed_s']-(time.monotonic()-self.started))),'requirements':checks,'steps':self.steps,'subgoals':children,'unresolved_dependencies':self.unresolved,'effective_dependencies':self.graph(),'ready':ready,'prior_attempts':self.history,'operational_events':self.events,'invalidated_checkpoints':self.invalidated,'untried_alternatives':[p for p in self.plans if p not in self.attempted],'completion_basis':'Machine checkpoints and dependency observations are not independent product or mission qualification. Operator review cannot be self-certified.'}
+        # Completion is projected against current source-bound evidence. Keep the
+        # route's machine checkpoint history intact; a fresh clean receipt can
+        # unblock review without pretending earlier tool observations changed.
+        warning_issue, warning_todos = self.context.completion_issue(self)
+        effective_state = self.state
+        effective_reason = self.hold_reason
+        if warning_issue and self.state in ('CHECKPOINTS_SATISFIED','REVIEW_REQUIRED'):
+            effective_state, effective_reason = 'HELD', warning_issue
+        result = {'goal':self.contract['goal'],'contract_sha256':self.sha,'state':effective_state,'selected':self.selected,'selected_route_sha256':digest(self.plans[self.selected]) if self.selected else None,'selection_reason':self.reason,'hold_reason':effective_reason,'remaining_actions':self.contract['max_actions']-self.used,'remaining_seconds':max(0,int(self.contract['max_elapsed_s']-(time.monotonic()-self.started))),'requirements':checks,'steps':self.steps,'subgoals':children,'unresolved_dependencies':self.unresolved,'effective_dependencies':self.graph(),'ready':ready,'prior_attempts':self.history,'operational_events':self.events,'invalidated_checkpoints':self.invalidated,'untried_alternatives':[p for p in self.plans if p not in self.attempted],'completion_basis':'Machine checkpoints and dependency observations are not independent product or mission qualification. Operator review cannot be self-certified.'}
+        if warning_todos:
+            result['warning_prerequisites'] = warning_todos
+        return result
 
     def select(self,alternative,reason):
         self.expire()
@@ -449,17 +454,10 @@ class BaseContext:
 
     def validate_route(self, goal, steps, order): pass
     def evidence_issue(self, goal): return None
+    def completion_issue(self, goal): return None, []
     def release_baseline(self, key): return self.base_version
     def release_evidence(self, goal): return None
-<<<<<<< previous-stack
-    def goal_planning_context(self, goal, plans):
-        # Keep the original hook for adapters which do not use roadmap IDs.
-        return self.planning_context(plans)
-
-||||||| common-base
-=======
     def goal_planning_context(self, goal, plans): return self.planning_context(plans)
->>>>>>> goal/policy-evaluation
     def planning_context(self, plans): return None
     def dependencies_for(self, step, result, goal): return None
     def dependency_check(self, step, result): return {'state':'UNKNOWN','reason':'No project dependency evaluator'}

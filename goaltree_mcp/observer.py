@@ -49,16 +49,19 @@ def register(ctx, provider):
                 current = hashlib.sha256(ctx.file_bytes(ctx.dependency_health_map_source)).hexdigest()
                 if current != ctx.dependency_health_map_sha256:
                     raise ValueError('Dependency-health goal map changed; reopen the session')
+            warning_snapshot = ctx.warning_snapshot()
+            local_goals = {k:dict(v, status=ctx.effective_status(k,warning_snapshot))
+                           for k,v in ctx.local_dependency_goal_map.items()}
             result = dependency_health(
                 since=since,
                 goal_repository=goal_repository,
                 goal_map=getattr(ctx, 'dependency_health_goal_map', None),
-                local_goals=getattr(ctx, 'local_dependency_goal_map', None),
+                local_goals=local_goals,
             )
 
             if goal_repository:
                 from .dependency_health import planning_input
-                ctx.health_plan = planning_input(result, goal_repository, ctx.local_dependency_goal_map,
+                ctx.health_plan = planning_input(result, goal_repository, local_goals,
                                                  ctx.config_sha256, ctx.config_sha256)
             return result
 
@@ -123,8 +126,9 @@ def register(ctx, provider):
             paths = {aid:ctx.artifacts[aid]['file'] for aid in ctx.observed[commitment_id]}
             graph = {k:ctx.goal_graph[k] for k in ctx.visible_goals}
             linked = {k:set(ctx.goal_sources.get(k,())) | set(ctx.observed.get(k,())) for k in graph}
+            warning_snapshot = ctx.warning_snapshot()
             evidence['policy_evaluation'] = ctx.terrain.policy_context(
-                files, paths, linked, graph, {k:ctx.goals[k].get('status','UNKNOWN') for k in graph})
+                files, paths, linked, graph, {k:ctx.effective_status(k,warning_snapshot) for k in graph})
             ctx.policy_plan = dict(hashes=dict(hashes), manifest_sha256=ctx.config_sha256,
                                    result=evidence['policy_evaluation'])
         return dict(**evidence, observation_sha256=digest(evidence), dry_run=True,

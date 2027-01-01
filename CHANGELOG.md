@@ -1,3 +1,10 @@
+# [0.2.3.1.dev1] — Source-scoped warning prerequisites
+
+- Reconcile unresolved combined-branch conflict markers against the verified policy-evaluation parent while retaining the terrain implementation and goal-specific route context.
+- Add opt-in, SHA-256 bound warning evidence for explicit goal source sets and successful build profiles. Reopen effective recorded CLOSED goals and dependents when active warnings or unknown evidence remain; do not rewrite historical status.
+- Expose stable deduplicated, actionable warning todos in roadmap and planning context; enforce closure, release and review gates without blocking corrective work on the destination branch. Preserve role and source boundaries.
+- Normalize Cargo JSON diagnostics and source-located manifest warnings; keep per-run logs and evidence, distinguish unknown from clean, and add live stdio regressions.
+
 # [0.2.2.8.dev1] — Unified policy evaluation
 
 - Add an opt-in RGANO evaluator inside the existing `workspace_observe` scope. No new provider, tool, traversal or execution authority. Detect bounded Go authorization defaults/direct local file access review candidates and Python credential/endpoint default candidates; report unsupported or incomplete coverage separately.

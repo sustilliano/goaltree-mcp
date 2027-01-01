@@ -463,3 +463,7 @@ python -m unittest discover -s tests -p test_contract_schema.py
 These exercise disposable local fixtures and stdio. The optional PlaneKey
 provider needs its own trusted installation; live GitHub dependency evidence
 and Windows native file-handle verification are separate from these tests.
+
+### Source-scoped warning prerequisites
+
+Enroll source goals in a warning evidence policy so active compiler warnings become actionable prerequisite goals and stale or missing evidence cannot permit closure. See [warning prerequisites](docs/warning-prerequisites.md) for receipt format and Cargo normalization.

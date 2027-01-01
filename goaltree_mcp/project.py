@@ -9,7 +9,7 @@ import re
 import sys
 import tomllib
 from jsonschema import Draft202012Validator
-from . import observer
+from . import observer, warnings
 from .access import MAX_MANIFEST, ProjectFiles, checked_root, read_operator_file
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
 from .dependency_health import package_key, validate_goal_map, planning_input
@@ -94,6 +94,7 @@ class ProjectContext(BaseContext):
         self.terrain=Terrain({k:self.artifacts[k]['file'] for k in sorted(self.visible_artifacts) if self.artifacts[k].get('kind')=='source' or Path(self.artifacts[k]['file']).suffix in SOURCE_SUFFIXES},self.file_bytes)
         self.goal_sources={k:checked_ids(self.goals[k].get('artifacts',[]),'goal source artifacts') for k in self.visible_goals}
         if any(not set(v)<=self.terrain.paths.keys() for v in self.goal_sources.values()): raise ValueError('Goal source outside role or not source')
+        self.warning_config = warnings.configuration(self.goals, self.visible_goals, self.visible_artifacts, self.goal_sources, self.artifacts, config.get('warning_policy'))
         self.local_dependency_goal_map={}
         for goal_id, packages in configured_goal_packages.items():
             if goal_id not in self.goals or not isinstance(packages, list):
@@ -188,7 +189,12 @@ class ProjectContext(BaseContext):
             raise ValueError('Invalid dependency snapshot') from None
 
     def roadmap_start(self):
-        result = {'project':self.project_state(),'goals':[self.commitment(k) for k in sorted(self.visible_goals)],'dependency_order':[k for k in dependency_order(self.goal_graph) if k in self.visible_goals],'active_goal':self.goal.status() if self.goal else None,'terrain':self.terrain.boundaries() if self.terrain.paths else None,'basis':'Current project files and operator-defined roadmap; statuses are recorded, not automatically certified.'}
+        project = self.project_state()
+        snapshot = self.warning_snapshot()
+        graph = self.effective_graph(snapshot)
+        result = {'project':project,'goals':[self.commitment(k, _warning_snapshot=snapshot) for k in sorted(graph)],'dependency_order':list(dependency_order(graph)),'active_goal':self.goal.status() if self.goal else None,'terrain':self.terrain.boundaries() if self.terrain.paths else None,'basis':'Current project files, effective warning prerequisites and operator-defined roadmap; statuses are not independent certification.'}
+        if self.warning_config:
+            result['warning_prerequisites'] = {'reports': snapshot[0], 'todos': list(snapshot[1].values())}
 
         if self.health_plan is not None:
             result['dependency_health'] = self.health_plan
@@ -198,37 +204,27 @@ class ProjectContext(BaseContext):
         if artifact not in self.conversations: raise ValueError('Conversation outside role or unknown')
         return conversation_context(self.file_bytes(self.conversations[artifact],512*1024),self.terrain)
 
-<<<<<<< previous-stack
-    def goal_planning_context(self, goal, plans):
-        if self.terrain.paths:
-            return self.terrain.route_context(plans, self.goal_sources, goal)
-
-    def planning_context(self, plans):
-        return self.goal_planning_context(None, plans)
-||||||| common-base
-    def planning_context(self,plans):
-        return self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
-=======
     def planning_context(self,plans):
         return self.goal_planning_context(None,plans)
 
     def goal_planning_context(self,goal,plans):
-        terrain = self.terrain.route_context(plans,self.goal_sources) if self.terrain.paths else None
-        if self.health_plan is None and self.policy_plan is None:
+        terrain = self.terrain.route_context(plans,self.goal_sources,goal) if self.terrain.paths else None
+        if self.health_plan is None and self.policy_plan is None and not self.warning_config:
             return terrain
         self.project_state()
         targets = {s['arguments'].get('commitment_id') for p in plans for s in p['steps']
                    if s['tool'] in ('commitment_context','workspace_observe','branch_prepare')}
-<<<<<<< previous-stack
-        return {**(terrain or {}), 'dependency_health': self.health_plan['state'],
-                'priority_inputs': [r for r in self.health_plan['ranked'] if r['goal'] in targets]}
->>>>>>> goal/dependency-health
-||||||| common-base
-        return {**(terrain or {}), 'dependency_health': self.health_plan['state'],
-                'priority_inputs': [r for r in self.health_plan['ranked'] if r['goal'] in targets]}
-=======
         if goal in self.visible_goals: targets.add(goal)
         result = dict(terrain or {})
+        if self.warning_config:
+            reports, todos = self.warning_snapshot()
+            relevant = {k for k in targets if k in self.visible_goals}
+            for k in list(relevant):
+                relevant.update(self.prerequisite_order(k))
+            result['warning_prerequisites'] = {
+                'reports': {k:v for k,v in reports.items() if k in relevant},
+                'todos': [t for t in todos.values() if set(t['parents']) & relevant],
+            }
         if self.health_plan is not None:
             result.update(dependency_health=self.health_plan['state'],
                           priority_inputs=[r for r in self.health_plan['ranked'] if r['goal'] in targets])
@@ -249,7 +245,6 @@ class ProjectContext(BaseContext):
                               policy_sha256=findings['policy_sha256'],
                               policy_inputs=[r for r in findings['ranked'] if r['goal'] in targets])
         return result
->>>>>>> goal/policy-evaluation
 
     def profile(self,profile):
         if profile not in self.visible_schemas: raise ValueError('Schema outside role or unknown')
@@ -257,8 +252,39 @@ class ProjectContext(BaseContext):
         if hashlib.sha256(self.file_bytes(data['source'],MAX_SCHEMA)).hexdigest()!=data['sha256']: raise ValueError('Schema changed; reopen session')
         return {'profile':profile,**data,'requires':self.schema_graph[profile],'definition_sha256':self.schema_digests[profile],'basis':'Project-owned schema; not runtime qualification'}
 
-    def commitment(self,commitment_id,mode='context'):
+    def warning_snapshot(self):
+        return warnings.warning_snapshot(self.warning_config, self.file_bytes)
+
+    def effective_graph(self, snapshot):
+        reports, todos = snapshot
+        graph = {k: list(self.goal_graph[k]) + list(reports.get(k, {}).get('requires', []))
+                 for k in sorted(self.visible_goals)}
+        if any(k in self.goals for k in todos):
+            raise ValueError('Warning prerequisite identity collides with operator goal')
+        graph.update({k: [] for k in todos})
+        return graph
+
+    def effective_status(self, key, snapshot):
+        status = self.goals[key].get('status','OPEN')
+        if status == 'CLOSED':
+            reports, _ = snapshot
+            if any(reports.get(k, {}).get('requires') for k in [*self.prerequisite_order(key),key]):
+                return 'PARTIAL'
+        return status
+
+    def commitment(self,commitment_id,mode='context',*,_warning_snapshot=None):
         self.project_state()
+        snapshot = self.warning_snapshot() if _warning_snapshot is None else _warning_snapshot
+        reports, todos = snapshot
+        graph = self.effective_graph(snapshot)
+        if commitment_id in todos:
+            t = todos[commitment_id]
+            return {'commitment_id':commitment_id,'description':t['description'],'status':'OPEN',
+                    'recorded_status':None,'requires':[],'mode':mode,'revision':self.roadmap_revision,
+                    'kind':t['kind'],'actionable':True,'warning_todo':t,'git':None,
+                    'gates':{'order':[],'prerequisites':{},'local_checks':{},'blockers':[],
+                             'basis':'Actionable warning prerequisite; resolve source and refresh evidence.'},
+                    'basis':'Source-bound warning todo, not a Git release goal or execution authorization'}
         if commitment_id not in self.visible_goals: raise ValueError('Goal outside role or unknown')
         g=self.goals[commitment_id]
         try:
@@ -271,7 +297,7 @@ class ProjectContext(BaseContext):
                 git['build'] = Repository(self.root).build(g['branch_version'], origin, git['goal_commit'])
             except (OSError, ValueError):
                 git['build'] = None
-        gates = self.gates(commitment_id)
+        gates = self.gates(commitment_id, snapshot)
         if 'release_major' in g and self.release_enabled:
             try:
                 baseline = self.release_baseline(commitment_id)
@@ -288,8 +314,11 @@ class ProjectContext(BaseContext):
                     gates['candidate'] = self.changes(Repository(self.root),base,git['goal_commit'])
                 except (ValueError, OSError):
                     gates['candidate'] = None
-        result = {'gates':gates,'git':git,'commitment_id':commitment_id,'description':g['description'],'status':g.get('status','OPEN'),'requires':self.goal_graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
+        result = {'gates':gates,'git':git,'commitment_id':commitment_id,'description':g['description'],'status':self.effective_status(commitment_id,snapshot),'requires':graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
 
+        if self.warning_config:
+            result['recorded_status'] = g.get('status','OPEN')
+            result['warning_gate'] = reports.get(commitment_id, {'state':'NOT_ENROLLED','requires':[]})
         if mode == 'context' and self.health_plan is not None:
             for entry in self.health_plan['ranked']:
                 if entry['goal'] == commitment_id:
@@ -321,15 +350,38 @@ class ProjectContext(BaseContext):
                 pass
         return results
 
-    def gates(self, key):
+    def gates(self, key, snapshot=None):
+        snapshot = self.warning_snapshot() if snapshot is None else snapshot
+        reports, todos = snapshot
         required = self.prerequisite_order(key)
-        statuses = {k:self.goals[k].get('status','OPEN') for k in required}
+        statuses = {k:self.effective_status(k,snapshot) for k in required}
         local = {k:self.local_checks(k) for k in [*required,key]}
         blockers = [k for k in required if statuses[k] != 'CLOSED']
         blockers.extend(k+'/'+check for k,rows in local.items() for check,state in rows.items()
                         if state != 'HASHES_MATCH')
-        return {'order':required, 'prerequisites':statuses, 'local_checks':local,
-                'blockers':blockers, 'basis':'Recorded status and receipt integrity only. Independent review required.'}
+        dynamic = sorted({todo for k in [*required,key] for todo in reports.get(k, {}).get('requires',[])})
+        statuses.update({todo:'OPEN' for todo in dynamic})
+        blockers.extend(dynamic)
+        result = {'order':dynamic + required, 'prerequisites':statuses, 'local_checks':local,
+                  'blockers':blockers, 'basis':'Recorded status, receipt integrity and effective warning prerequisites. Independent review required.'}
+        if self.warning_config:
+            result['warning_prerequisites'] = dynamic
+            result['warning_reports'] = {k:reports[k] for k in [*required,key] if k in reports}
+        return result
+
+    def completion_issue(self, goal):
+        # Warnings don't prevent executing the work required to fix them.
+        # Gate only completion/review of this declared destination and its prerequisites.
+        key = goal.contract['goal']
+        if key not in self.visible_goals:
+            return None, []
+        snapshot = self.warning_snapshot()
+        reports, todos = snapshot
+        active = sorted({todo for k in [*self.prerequisite_order(key), key]
+                         for todo in reports.get(k, {}).get('requires', [])})
+        if not active:
+            return None, []
+        return 'Unresolved warning prerequisite todos; fix sources and refresh scoped evidence.', [todos[k] for k in active]
 
     def prerequisite_order(self, key):
         needed = {key}
@@ -487,9 +539,14 @@ class ProjectContext(BaseContext):
                 or commitment_id not in self.visible_goals):
             raise ValueError('Requires an approved versioned contract for this exact goal')
         self.project_state()
-        gates = self.gates(commitment_id)
-        if gates['blockers']:
-            raise ValueError('Unresolved gates: ' + ', '.join(gates['blockers']))
+        snapshot = self.warning_snapshot()
+        gates = self.gates(commitment_id, snapshot)
+        own_warnings = set(snapshot[0].get(commitment_id, {}).get('requires', []))
+        prerequisite_warnings = {t for k in self.prerequisite_order(commitment_id)
+                                 for t in snapshot[0].get(k, {}).get('requires', [])}
+        working_blockers = [b for b in gates['blockers'] if b not in own_warnings - prerequisite_warnings]
+        if working_blockers:
+            raise ValueError('Unresolved gates: ' + ', '.join(working_blockers))
         repo = Repository(self.root)
         observer.recheck(self,commitment_id,self.goal.nodes,self.goal.steps)
         self.verify_base(repo, binding['base_commit'], commitment_id)
