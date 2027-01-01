@@ -11,6 +11,21 @@ from pathlib import Path
 
 MAX_MANIFEST = 512 * 1024
 
+# Operator-selected resource controls are not authorization boundaries.
+# No aggregate scope ceiling unless the project explicitly configures one.
+def source_limits(config=None):
+    if config is None:
+        config = {}
+    defaults = dict(max_files=None, max_total_bytes=None, max_file_bytes=256 * 1024)
+    if not isinstance(config, dict) or set(config) - defaults.keys():
+        raise ValueError('Invalid source_limits configuration')
+    for key, value in config.items():
+        if type(value) is not int or value <= 0:
+            raise ValueError('source_limits.' + key + ' must be a positive integer; omit to unset')
+        defaults[key] = value
+    return defaults
+
+
 
 def checked_root(path, *, allow_filesystem_root=False):
     root = Path(path).resolve(strict=True)

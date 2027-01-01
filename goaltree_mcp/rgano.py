@@ -363,14 +363,14 @@ def step_to_consensus_labels(adj: List[List[Tuple[int,float]]], max_steps: int =
 
 # Scope is supplied by the trusted host, never a path argument from the model.
 SOURCE_SUFFIXES={'.py','.js','.mjs','.cjs','.ts','.tsx','.jsx','.rs','.c','.h','.cpp','.hpp','.java','.go'}
-MAX_FILES=48
-MAX_FILE_BYTES=256*1024
-MAX_TOTAL_BYTES=2*1024*1024
 
 class Terrain:
-    def __init__(self, artifacts, read):
+    def __init__(self, artifacts, read, *, limits=None):
+        from .access import source_limits
+        self.limits = source_limits(limits)
         self.paths=dict(artifacts)
-        if len(self.paths)>MAX_FILES: raise ValueError('RGANO source scope exceeds 48 explicit artifacts; partition role scope')
+        if self.limits['max_files'] is not None and len(self.paths)>self.limits['max_files']:
+            raise ValueError('RGANO source scope exceeds operator-configured max_files')
         if len(set(self.paths.values()))!=len(self.paths): raise ValueError('RGANO source paths must be unique')
         self.read=read
         self.cache={}
@@ -384,8 +384,9 @@ class Terrain:
     def scan(self):
         rows={}; vectors={}; total=0
         for key,path in sorted(self.paths.items()):
-            raw=self.read(path,MAX_FILE_BYTES); total+=len(raw)
-            if total>MAX_TOTAL_BYTES: raise ValueError('RGANO source scope exceeds 2 MiB')
+            raw=self.read(path,self.limits['max_file_bytes']); total+=len(raw)
+            if self.limits['max_total_bytes'] is not None and total>self.limits['max_total_bytes']:
+                raise ValueError('RGANO source scope exceeds operator-configured max_total_bytes')
             sha=hashlib.sha256(raw).hexdigest()
             cached=self.cache.get(key)
             if cached and cached[0]['sha256']==sha:
@@ -470,8 +471,9 @@ class Terrain:
         return {'artifact':artifact,'source_sha256':t['sources'][artifact]['sha256'],'candidates':[p for p in t['pairs'] if artifact in (p['a'],p['b'])][:limit],'terrain_sha256':t['terrain_sha256'],'basis':t['basis']}
 
     def boundaries(self):
-        t=self.inspect(); rows=t['sources']
-        return {'dependencies':{k:v['requires'] for k,v in rows.items()},'cycles':[[k,d] for k,v in rows.items() for d in v['requires'] if k in self.closure(d,rows)],'unresolved_imports':{k:v['unresolved_imports'] for k,v in rows.items() if v['unresolved_imports']},'terrain_sha256':t['terrain_sha256'],'basis':t['basis']}
+        rows,_=self.scan()
+        terrain_sha256=digest({k:v['sha256'] for k,v in rows.items()})
+        return {'dependencies':{k:v['requires'] for k,v in rows.items()},'cycles':[[k,d] for k,v in rows.items() for d in v['requires'] if k in self.closure(d,rows)],'unresolved_imports':{k:v['unresolved_imports'] for k,v in rows.items() if v['unresolved_imports']},'terrain_sha256':terrain_sha256,'basis':'RGANO Python AST import edges within explicit scope. Non-Python edges and out-of-scope imports are not resolved.'}
 
     def features(self,artifact):
         rows,vectors=self.scan()

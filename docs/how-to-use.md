@@ -465,3 +465,7 @@ Run the local regression entry points documented in
 no live GitHub credentials or physical hardware are needed for these local
 checks. Independent/native platform verification and live service observations
 remain distinct from fixture tests.
+
+### Operator-defined source budgets
+
+RGANO and workspace observation have no default maximum artifact count or aggregate byte ceiling. Omit `[source_limits]` or its `max_files` and `max_total_bytes` settings to leave them unset, and set positive integers only when explicitly desired. `max_file_bytes` is configurable, with a 256 KiB default for each guarded file read. `project_state` reports the effective settings. Role allowlists, root confinement, no-follow reads, receipt and action authorization checks remain in force.

@@ -1,3 +1,10 @@
+# [0.2.3.2.dev1] — P−1: operator-owned source budgets
+
+- Replace hard-coded 48-source and 2 MiB aggregate limits in RGANO and workspace observation with optional operator-owned project settings; omitted values are unset. Keep guarded per-file reads and all authorization boundaries.
+- Retain declared non-source context separately from recognized or explicitly marked source artifacts; do not discard role-bound artifact associations or turn context evidence into compiler warnings. Roadmap dependency scans no longer construct irrelevant all-pairs similarity output.
+- Exercise real stdio over more than 48 explicit files and 2 MiB, explicit configured bounds, and role denial. All existing goal and warning prerequisites remain in place.
+- Update the stale dependency-health fixture to implement the warning snapshot interface and assert the already existing downstream warning-prerequisites edge; production scoring is unchanged.
+
 # [0.2.3.1.dev2] — Distinct Cargo warning occurrences
 
 - Normalize each compiler diagnostic to one warning per affected source file; duplicate raw records do not inflate todos, and identical warning messages at distinct occurrences no longer collapse.

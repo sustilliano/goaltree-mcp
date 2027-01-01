@@ -9,8 +9,8 @@ prepare_branches = true
 observe_workspace = true
 release_versions = true
 schemas = ["context", "goal"]
-artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc", "policy_engine", "policy_test", "policy_doc", "terrain_test", "warnings", "warning_test", "warning_doc"]
-goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary", "policy-evaluation", "warning-prerequisites"]
+artifacts = ["resume", "resume_test", "changelog", "core", "project", "graph", "versioning", "rgano", "revision", "manifest", "readme", "ignore", "revision_test", "review", "package", "init", "version", "observer", "observer_test", "action", "workflow", "client", "action_test", "dependency_health", "dependency_health_test", "access", "access_test", "retention", "retention_test", "contract_schema", "schema_conformance", "deployment_boundary_test", "deployment_boundary_doc", "policy_engine", "policy_test", "policy_doc", "terrain_test", "warnings", "warning_test", "warning_doc", "source_limits_test"]
+goals = ["separation", "standalone", "terrain", "revision", "planekey-observer", "observer-action", "resume", "dependency-health", "access-boundary", "release-retention", "schema-neutrality", "deployment-boundary", "policy-evaluation", "warning-prerequisites", "source-limits"]
 
 [roles.reader]
 schemas = ["context"]
@@ -288,3 +288,17 @@ branch_version = "0.2.3.1"
 branch_base_commit = "fdf0efa79035b1e831af6ed1363c66fce55c000e"
 requires = ["policy-evaluation", "terrain"]
 artifacts = ["core", "project", "warnings", "warning_test"]
+
+
+[artifacts.source_limits_test]
+file = "tests/test_source_limits.py"
+
+[goals.source-limits]
+description = "P-1: Unset unapproved RGANO and observer aggregate source ceilings by default; preserve complete scoped goal accounting."
+status = "CLOSED"
+priority = -1
+branch_version = "0.2.3.2"
+branch_base_commit = "029ded17f72a0e9b0fd94256cebce21aae000014"
+requires = []
+artifacts = ["access", "rgano", "observer", "project", "source_limits_test"]
+observe_artifacts = ["access", "rgano", "observer", "project", "source_limits_test", "readme"]

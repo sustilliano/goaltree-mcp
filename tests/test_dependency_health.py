@@ -202,6 +202,11 @@ def test_observer_query_registration():
     class Context:
         visible_goals = set()
         goals = {}
+        local_dependency_goal_map = {}
+
+        def warning_snapshot(self):
+            # No declared goals or warning evidence in this provider-only fixture.
+            return {}, {}
 
         def __init__(self):
             self.tools = {}
@@ -295,7 +300,8 @@ def test_planning_input():
     finally:
         dependency_health.GitHubClient = original
     priority = ctx.commitment('terrain')['priority_input']
-    assert len(priority['finding_ids']) == 2 and priority['score'] == 142
+    # The warning-prerequisites goal added an existing downstream edge to terrain.
+    assert len(priority['finding_ids']) == 2 and priority['score'] == 143
     assert 'priority_input' not in ctx.commitment('terrain','acceptance')
     assert 'priority_input' not in ctx.commitment('standalone')
     plan = dict(id='route', steps=[dict(tool='commitment_context', arguments=dict(commitment_id='terrain'))])
@@ -318,7 +324,7 @@ def test_planning_input():
             return json.loads(output.splitlines()[-1])['result']['structuredContent']['dependency_health']
 
         report = read()
-        assert report['state']=='HISTORICAL' and report['ranked']==[priority]
+        assert report['state']=='HISTORICAL' and report['ranked']==[priority, dict(priority, goal='warning-prerequisites')]
         assert len(report['findings'])==2 and report['findings'][1]['head_sha']=='a'*40
         pr = next(r for r in result['repositories'] if r['repository']==repo)['dependency_update_prs']['items'][0]
         pr['head_sha'] = 'b'*40

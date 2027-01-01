@@ -10,7 +10,7 @@ import sys
 import tomllib
 from jsonschema import Draft202012Validator
 from . import observer, warnings
-from .access import MAX_MANIFEST, ProjectFiles, checked_root, read_operator_file
+from .access import MAX_MANIFEST, ProjectFiles, checked_root, read_operator_file, source_limits
 from .core import BaseContext, RPCError, IDENT, MAX_GOAL, MAX_SCHEMA, STR, digest, encode, obj, serve
 from .dependency_health import package_key, validate_goal_map, planning_input
 from .revision import Repository, current_build
@@ -91,9 +91,14 @@ class ProjectContext(BaseContext):
         self.add('schema_ingest','Ingest a self-contained external JSON Schema in this session.',obj({'name':STR,'source':{'type':'string','minLength':1,'maxLength':512},'schema':{'type':'object'}},('name','source','schema')),self.ingest)
         self.add('schema_validate','Validate an instance against an ingested schema; does not validate application behavior.',obj({'name':STR,'instance':{}},('name','instance')),self.validate)
         self.add('project_schema_validate','Validate an instance against a role-visible project schema.',obj({'profile':STR,'instance':{}},('profile','instance')),self.project_schema_validate)
-        self.terrain=Terrain({k:self.artifacts[k]['file'] for k in sorted(self.visible_artifacts) if self.artifacts[k].get('kind')=='source' or Path(self.artifacts[k]['file']).suffix in SOURCE_SUFFIXES},self.file_bytes)
-        self.goal_sources={k:checked_ids(self.goals[k].get('artifacts',[]),'goal source artifacts') for k in self.visible_goals}
-        if any(not set(v)<=self.terrain.paths.keys() for v in self.goal_sources.values()): raise ValueError('Goal source outside role or not source')
+        self.source_limits=source_limits(config.get('source_limits'))
+        self.terrain=Terrain({k:self.artifacts[k]['file'] for k in sorted(self.visible_artifacts) if self.artifacts[k].get('kind')=='source' or Path(self.artifacts[k]['file']).suffix in SOURCE_SUFFIXES},self.file_bytes,limits=config.get('source_limits'))
+        self.goal_artifacts={k:checked_ids(self.goals[k].get('artifacts',[]),'goal artifacts') for k in self.visible_goals}
+        if any(not set(v)<=self.visible_artifacts for v in self.goal_artifacts.values()):
+            raise ValueError('Goal artifact outside role or unknown')
+        # Non-source context remains declared and visible; never make a lockfile
+        # or a review document pretend to be compilable source.
+        self.goal_sources={k:[a for a in v if a in self.terrain.paths] for k,v in self.goal_artifacts.items()}
         self.warning_config = warnings.configuration(self.goals, self.visible_goals, self.visible_artifacts, self.goal_sources, self.artifacts, config.get('warning_policy'))
         self.local_dependency_goal_map={}
         for goal_id, packages in configured_goal_packages.items():
@@ -106,7 +111,7 @@ class ProjectContext(BaseContext):
             self.local_dependency_goal_map[goal_id] = {
                 'requires': self.goal_graph[goal_id],
                 'dependency_packages': packages,
-                'artifacts': [self.artifacts[key]['file'] for key in self.goal_sources[goal_id]],
+                'artifacts': [self.artifacts[key]['file'] for key in self.goal_artifacts[goal_id]],
                 'status': self.goals[goal_id].get('status', 'UNKNOWN'),
                 'description': self.goals[goal_id].get('description', ''),
             }
@@ -147,7 +152,7 @@ class ProjectContext(BaseContext):
     def project_state(self):
         current=self.file_bytes(self.version_file).decode().strip() if self.version_file else self.working_version
         if current!=self.working_version or hashlib.sha256(self.file_bytes(self.manifest.name, MAX_MANIFEST)).hexdigest()!=self.config_sha256: raise ValueError('Project baseline changed; reopen session')
-        out={'project':self.project,'version':current,'role':self.role,'manifest_sha256':self.config_sha256}
+        out={'project':self.project,'version':current,'role':self.role,'manifest_sha256':self.config_sha256,'source_limits':self.source_limits.copy()}
         if 'branch_prepare' in self.tools:
             out['recorded_version'] = self.base_version
             out['release_base'] = release_base(self.base_version)
@@ -233,7 +238,7 @@ class ProjectContext(BaseContext):
             # A changed file or missing path invalidates the prior priorities.
             plan = self.policy_plan
             try:
-                current = {p:hashlib.sha256(self.file_bytes(p,256*1024)).hexdigest()
+                current = {p:hashlib.sha256(self.file_bytes(p,self.source_limits['max_file_bytes'])).hexdigest()
                            for p in plan['hashes']}
             except (OSError,ValueError):
                 current = {}
@@ -316,6 +321,11 @@ class ProjectContext(BaseContext):
                     gates['candidate'] = None
         result = {'gates':gates,'git':git,'commitment_id':commitment_id,'description':g['description'],'status':self.effective_status(commitment_id,snapshot),'requires':graph[commitment_id],'mode':mode,'revision':self.roadmap_revision,'basis':'Operator-maintained roadmap, not independent acceptance'}
 
+        if type(g.get('priority')) is int:
+            result['priority'] = g['priority']
+        result['declared_artifacts'] = self.goal_artifacts[commitment_id].copy()
+        result['source_artifacts'] = self.goal_sources[commitment_id].copy()
+        result['context_artifacts'] = [a for a in self.goal_artifacts[commitment_id] if a not in self.terrain.paths]
         if self.warning_config:
             result['recorded_status'] = g.get('status','OPEN')
             result['warning_gate'] = reports.get(commitment_id, {'state':'NOT_ENROLLED','requires':[]})
@@ -490,7 +500,7 @@ class ProjectContext(BaseContext):
             key = step['arguments']['commitment_id']
             try:
                 files = [self.artifacts[k]['file'] for k in self.observed[key]]
-                hashes = {p: hashlib.sha256(self.file_bytes(p,256*1024)).hexdigest() for p in files}
+                hashes = {p: hashlib.sha256(self.file_bytes(p,self.source_limits['max_file_bytes'])).hexdigest() for p in files}
                 if hashes == observed:
                     continue
             except (OSError, ValueError):

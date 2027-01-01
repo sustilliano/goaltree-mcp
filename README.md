@@ -232,7 +232,14 @@ The standalone manifest automatically enables source analysis for explicitly rol
 - `rgano_cluster_code_with_features`: original KSNE-style neighbor selection and consensus-label relaxation; first unchanged iteration is a heuristic, not proof of convergence.
 - `rgano_process_conversation`: optional, for an explicitly role-allowed artifact declared with `kind = "conversation"` and a supported local JSON export. Recovers fenced code hashes and similarity candidates in memory; no automatic interpretation of history as instructions, and no writes.
 
-Scope limits: 48 source artifacts, 256 KiB per source, 2 MiB total; conversation input 512 KiB, at most 32 reported fenced blocks. Relative Python imports are resolved against manifest-root module paths only; dynamic imports, other languages' dependency resolution, and package aliasing are not fully mapped. The original regex normalization and RGIR extraction are heuristic. Source fingerprints and current file hashes supplement, rather than replace, real application execution. No auto-generated alternatives or automatic edits: operators approve the exact route; recovered unrestricted RGANO file modification is deliberately not exposed. State is still session-local. Existing consumer adapters can use `Terrain` and its `register` method, and implement the new `planning_context(plans)` hook; the previous Almanac patch is not updated or revalidated in this release.
+Scope is the complete explicit role allowlist. There is no default source-count or aggregate byte ceiling. Operators may opt in to resource budgets in the project TOML (positive integers; omit either aggregate key to leave it unset):
+```toml
+[source_limits]
+# max_files = 1000
+# max_total_bytes = 16777216
+# max_file_bytes = 262144
+```
+The per-file handle read budget remains 256 KiB by default and may be configured; root, role, path and regular-file access checks are unchanged. The same budgets apply to RGANO and local workspace observation. `project_state` reports effective values (null for unset counts/aggregate bytes). Declared non-source artifacts remain role-bound context and are returned separately from RGANO source artifacts; they are not compiler-source warning prerequisites. Conversation input remains 512 KiB, at most 32 reported fenced blocks. Relative Python imports are resolved against manifest-root module paths only; dynamic imports, other languages' dependency resolution, and package aliasing are not fully mapped. The original regex normalization and RGIR extraction are heuristic. Source fingerprints and current file hashes supplement, rather than replace, real application execution. No auto-generated alternatives or automatic edits: operators approve the exact route; recovered unrestricted RGANO file modification is deliberately not exposed. State is still session-local. Existing consumer adapters can use `Terrain` and its `register` method, and implement the new `planning_context(plans)` hook; the previous Almanac patch is not updated or revalidated in this release.
 
 ## Prepare a local goal branch (unreleased)
 
@@ -340,8 +347,7 @@ python -m goaltree_mcp --project project.toml --role maintainer --observer plane
 ```
 
 Set `observe_workspace = true` in the role. A goal's `observe_artifacts`
-must name 1–48 role-visible artifact IDs. The server reads up to 256 KiB per
-file and 2 MiB total. Call `workspace_observe` with
+must name one or more role-visible artifact IDs. Optional `source_limits` settings above apply; by default no count or aggregate byte ceiling is set. Call `workspace_observe` with
 `{"commitment_id":"planekey-observer"}` and optionally a short `suggestion`.
 No caller chooses a path or service endpoint. The provider receives only
 `(files, project_name, goal_id, suggestion)` where files maps relative names to
@@ -440,7 +446,7 @@ python -m goaltree_mcp --project project.toml --role maintainer --observer goalt
   --health-snapshot OWNER/REPOSITORY "$PRIVATE_QUERY" "$FILE_SHA256"
 ```
 
-Call `roadmap_start` with `{}`. This reads up to 2 MiB with no GitHub calls.
+Call `roadmap_start` with `{}`. This reads role-scoped project inputs with no GitHub calls.
 The operator chooses the repository and authorizes the file for this role.
 A matching manifest produces a historical view. A changed manifest yields
 `STALE_GOAL_SOURCE` and no ranking. A file digest checks identity only.

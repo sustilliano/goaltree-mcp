@@ -32,7 +32,7 @@ def register(ctx, provider):
         if items is None:
             if policy: raise ValueError('Policy evaluation requires declared observation artifacts')
             continue
-        if (not isinstance(items, list) or not 1 <= len(items) <= 48
+        if (not isinstance(items, list) or not items or (ctx.source_limits['max_files'] is not None and len(items) > ctx.source_limits['max_files'])
                 or any(not isinstance(k, str) for k in items) or len(set(items)) != len(items)):
             raise ValueError('Invalid observation scope')
         ctx.observed[key] = items
@@ -89,10 +89,12 @@ def register(ctx, provider):
         total = 0
         for artifact in ctx.observed[commitment_id]:
             path = ctx.artifacts[artifact]['file']
-            raw = ctx.file_bytes(path, 256*1024)
+            raw = ctx.file_bytes(path, ctx.source_limits['max_file_bytes'])
             total += len(raw)
-            if path in files or total > 2*1024*1024:
-                raise ValueError('Ambiguous or oversized observation')
+            if path in files:
+                raise ValueError('Ambiguous observation')
+            if ctx.source_limits['max_total_bytes'] is not None and total > ctx.source_limits['max_total_bytes']:
+                raise ValueError('Observation exceeds operator-configured max_total_bytes')
             files[path] = raw
             hashes[path] = hashlib.sha256(raw).hexdigest()
         try:
@@ -125,7 +127,7 @@ def register(ctx, provider):
         if commitment_id in policy_goals:
             paths = {aid:ctx.artifacts[aid]['file'] for aid in ctx.observed[commitment_id]}
             graph = {k:ctx.goal_graph[k] for k in ctx.visible_goals}
-            linked = {k:set(ctx.goal_sources.get(k,())) | set(ctx.observed.get(k,())) for k in graph}
+            linked = {k:set(ctx.goal_artifacts.get(k,())) | set(ctx.observed.get(k,())) for k in graph}
             warning_snapshot = ctx.warning_snapshot()
             evidence['policy_evaluation'] = ctx.terrain.policy_context(
                 files, paths, linked, graph, {k:ctx.effective_status(k,warning_snapshot) for k in graph})
